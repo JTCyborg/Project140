@@ -133,6 +133,7 @@ namespace
     static bool g_trap_in_nmi = false;
     static bool g_trap_skip_once = false;
     static bool g_exec_status_clear_pending = false;
+    static bool g_pageout_pending = false;
 
     enum flash_chip_type
     {
@@ -1163,6 +1164,7 @@ void spectranet_init(const char* ini_path)
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
     g_exec_status_clear_pending = false;
+    g_pageout_pending = false;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
@@ -1245,6 +1247,7 @@ void spectranet_reset()
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
     g_exec_status_clear_pending = false;
+    g_pageout_pending = false;
     flash_reset_command();
     w5100_reset();
 }
@@ -1272,6 +1275,7 @@ bool spectranet_m1_trap(unsigned address)
         g_control &= (unsigned char)~0x01;
         g_control |= 0x02;
         g_exec_status_clear_pending = true;
+        g_pageout_pending = true;
         return false;
     }
 
@@ -1300,6 +1304,13 @@ bool spectranet_m1_trap(unsigned address)
     g_trap_in_nmi = true;
     g_control |= 0x02; // CPLD execution-trap status
     return true;
+}
+
+bool spectranet_take_pageout()
+{
+    const bool pending = g_pageout_pending;
+    g_pageout_pending = false;
+    return pending;
 }
 
 void spectranet_retn(unsigned return_address)
