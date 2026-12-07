@@ -1,8 +1,12 @@
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600 // W5100 TCP keepalive control requires Vista+ Winsock definitions.
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <mstcpip.h>
 
 #include "std.h"
+#include "emul.h"
 #include "spectranet.h"
 #include "funcs.h"
 #include <stdarg.h>
