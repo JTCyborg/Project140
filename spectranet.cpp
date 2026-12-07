@@ -1,5 +1,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mstcpip.h>
 
 #include "std.h"
 #include "spectranet.h"
@@ -92,6 +93,8 @@ namespace
         unsigned short rx_write;
         unsigned short rx_size;
         unsigned short rx_committed;
+        bool keepalive_pending;
+        DWORD keepalive_started;
     };
 
     static bool g_enabled = false;
@@ -155,6 +158,8 @@ namespace
             g_sockets[i].rx_write = 0;
             g_sockets[i].rx_size = 0;
             g_sockets[i].rx_committed = 0;
+            g_sockets[i].keepalive_pending = false;
+            g_sockets[i].keepalive_started = 0;
         }
         g_socket_handles_initialized = true;
     }
@@ -174,6 +179,8 @@ namespace
         state.send_remaining = 0;
         state.connect_started = 0;
         state.disconnect_started = 0;
+        state.keepalive_pending = false;
+        state.keepalive_started = 0;
     }
 
     static unsigned char* socket_registers(unsigned socket)
@@ -315,6 +322,8 @@ namespace
             state.rx_write = 0;
             state.rx_size = 0;
             state.rx_committed = 0;
+            state.keepalive_pending = false;
+            state.keepalive_started = 0;
 
             unsigned char* sn = socket_registers(i);
             sn[SN_SR] = SN_SR_CLOSED;
@@ -326,6 +335,46 @@ namespace
         g_w5100_registers[W5100_RCR] = 0x08;
         g_w5100_registers[W5100_RMSR] = 0x55;
         g_w5100_registers[W5100_TMSR] = 0x55;
+    }
+
+    static bool start_tcp_keepalive(socket_state& state)
+    {
+        if (state.handle == INVALID_SOCKET)
+            return false;
+
+        BOOL enabled = TRUE;
+        if (setsockopt(state.handle, SOL_SOCKET, SO_KEEPALIVE,
+            (const char*)&enabled, sizeof(enabled)) == SOCKET_ERROR)
+            return false;
+
+        const unsigned short retry_time =
+            read_be16(g_w5100_registers + W5100_RTR0);
+        const ULONG interval_ms = (ULONG)(((unsigned)retry_time + 9) / 10 > 0 ?
+            ((unsigned)retry_time + 9) / 10 : 1);
+        tcp_keepalive settings;
+        settings.onoff = 1;
+        settings.keepalivetime = 1;
+        settings.keepaliveinterval = interval_ms;
+
+        DWORD returned = 0;
+        if (WSAIoctl(state.handle, SIO_KEEPALIVE_VALS,
+            &settings, sizeof(settings), 0, 0, &returned, 0, 0) == SOCKET_ERROR)
+        {
+            enabled = FALSE;
+            setsockopt(state.handle, SOL_SOCKET, SO_KEEPALIVE,
+                (const char*)&enabled, sizeof(enabled));
+            return false;
+        }
+
+#ifdef TCP_KEEPCNT
+        const int retry_count = (int)g_w5100_registers[W5100_RCR] + 1;
+        setsockopt(state.handle, IPPROTO_TCP, TCP_KEEPCNT,
+            (const char*)&retry_count, sizeof(retry_count));
+#endif
+
+        state.keepalive_pending = true;
+        state.keepalive_started = GetTickCount();
+        return true;
     }
 
     static void w5100_socket_command(unsigned socket, unsigned char command)
@@ -472,8 +521,9 @@ namespace
 
         case SN_CR_SEND:
         case SN_CR_SEND_MAC:
-        case SN_CR_SEND_KEEP:
-            if (sn[SN_SR] == SN_SR_ESTABLISHED || sn[SN_SR] == SN_SR_UDP)
+            if ((command == SN_CR_SEND && (sn[SN_SR] == SN_SR_ESTABLISHED ||
+                    sn[SN_SR] == SN_SR_UDP)) ||
+                (command == SN_CR_SEND_MAC && sn[SN_SR] == SN_SR_UDP))
             {
                 const unsigned short wr = read_be16(sn + SN_TX_WR0);
                 const unsigned short rd = read_be16(sn + SN_TX_RD0);
@@ -486,6 +536,21 @@ namespace
                 else if (!count)
                     set_socket_interrupt(socket, SN_IR_SEND_OK);
             }
+            else
+                set_socket_interrupt(socket, SN_IR_TIMEOUT);
+            break;
+
+        case SN_CR_SEND_KEEP:
+            // SEND_KEEP is a TCP keepalive probe, not a SEND of TX-buffer data.
+            // Use Winsock's TCP keepalive machinery so no application byte is
+            // injected into the emulated TCP stream.
+            if (sn[SN_SR] == SN_SR_ESTABLISHED && !state.keepalive_pending)
+            {
+                if (!start_tcp_keepalive(state))
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+            }
+            else
+                set_socket_interrupt(socket, SN_IR_TIMEOUT);
             break;
 
         case SN_CR_RECV:
@@ -576,6 +641,39 @@ namespace
         if (state.handle == INVALID_SOCKET)
             return;
 
+        if (state.keepalive_pending)
+        {
+            const DWORD elapsed = (DWORD)(GetTickCount() - state.keepalive_started);
+            if ((unsigned long)elapsed >= w5100_retry_timeout_ms())
+            {
+                int socket_error = 0;
+                int error_length = sizeof(socket_error);
+                getsockopt(state.handle, SOL_SOCKET, SO_ERROR,
+                    (char*)&socket_error, &error_length);
+
+                char peek_byte = 0;
+                const int peek_result = recv(state.handle, &peek_byte, 1, MSG_PEEK);
+                const int peek_error = peek_result == SOCKET_ERROR ?
+                    WSAGetLastError() : 0;
+                const bool dead = socket_error != 0 || peek_result == 0 ||
+                    (peek_result == SOCKET_ERROR && peek_error != WSAEWOULDBLOCK);
+
+                state.keepalive_pending = false;
+                BOOL disabled = FALSE;
+                setsockopt(state.handle, SOL_SOCKET, SO_KEEPALIVE,
+                    (const char*)&disabled, sizeof(disabled));
+
+                if (dead)
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                    return;
+                }
+                set_socket_interrupt(socket, SN_IR_SEND_OK);
+            }
+        }
+
         if (state.disconnecting)
         {
             const DWORD elapsed = (DWORD)(GetTickCount() - state.disconnect_started);
@@ -598,7 +696,7 @@ namespace
                 int from_length = sizeof(from);
                 int received = recvfrom(state.handle, (char*)packet + 8,
                     sizeof(packet) - 8, 0, (sockaddr*)&from, &from_length);
-                if (received > 0 && state.rx_size + (unsigned)received + 8 <= W5100_SOCKET_BUFFER_SIZE)
+                if (received >= 0 && state.rx_size + (unsigned)received + 8 <= W5100_SOCKET_BUFFER_SIZE)
                 {
                     unsigned char header[8];
                     memcpy(header, &from.sin_addr.s_addr, 4);
