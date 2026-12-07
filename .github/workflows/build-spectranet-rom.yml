@@ -1,0 +1,51 @@
+name: Build Spectranet Flash ROM
+
+on:
+  push:
+    branches:
+      - feature/spectranet
+    paths:
+      - ".github/workflows/build-spectranet-rom.yml"
+      - ".gitmodules"
+      - "tools/build_spectranet_rom.sh"
+      - "tools/spectranet-src"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rom:
+    name: Build original Spectranet R1002.1 ROM
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm
+    steps:
+      - name: Check out Project140 and pinned upstream sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install original Z80 COFF build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential make perl python3 binutils-z80 ca-certificates
+
+      - name: Build 128 KiB Spectranet Flash image
+        run: bash tools/build_spectranet_rom.sh
+
+      - name: Create checksum
+        run: |
+          cd x32
+          sha256sum spectranet.rom > spectranet.rom.sha256
+
+      - name: Publish ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spectranet-rom-r1002.1
+          path: |
+            x32/spectranet.rom
+            x32/spectranet.rom.sha256
+          if-no-files-found: error
+          retention-days: 30
