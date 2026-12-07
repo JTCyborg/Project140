@@ -43,11 +43,17 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
 {
    divmmc_m1_pre_fetch(cpu->pc);
    cpu->r_low++; cpu->t += 4;
-   if (cpu->GetIdx() == 0 && !cpu->nmi_in_progress &&
-       spectranet_m1_trap(cpu->pc))
+   if (cpu->GetIdx() == 0)
    {
-       cpu->nmi_in_progress = true;
-       m_nmi(RM_NOCHANGE);
+       if (!cpu->nmi_in_progress && spectranet_m1_trap(cpu->pc))
+       {
+           cpu->nmi_in_progress = true;
+           m_nmi(RM_NOCHANGE);
+       }
+       // PAGEOUT changes the CPLD overlay immediately. Rebuild the emulator's
+       // ROM/RAM bank map before fetching the opcode at 007C from Spectrum ROM.
+       if (spectranet_take_pageout())
+           set_banks();
    }
    unsigned char opcode = cpu->MemIf->xm(cpu->pc++);
    divmmc_m1_post_fetch();
