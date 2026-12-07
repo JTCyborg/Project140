@@ -1062,7 +1062,7 @@ namespace
                     update_rx_size(socket);
                     set_socket_interrupt(socket, SN_IR_RECV);
                     spectranet_debug_printf(
-                        "Spectranet: W5100 S%u TCP RX %u bytes (buffer=%u)\\n",
+                        "Spectranet: W5100 S%u TCP RX %u bytes (buffer=%u)\n",
                         socket, received_total, state.rx_size);
                 }
 
@@ -1077,7 +1077,7 @@ namespace
                         sn[SN_SR] = SN_SR_CLOSE_WAIT;
                     set_socket_interrupt(socket, SN_IR_DISCON);
                     spectranet_debug_printf(
-                        "Spectranet: W5100 S%u TCP peer sent FIN (buffer=%u)\\n",
+                        "Spectranet: W5100 S%u TCP peer sent FIN (buffer=%u)\n",
                         socket, state.rx_size);
                     if (state.handle == INVALID_SOCKET)
                         return;
@@ -1085,7 +1085,7 @@ namespace
                 else if (receive_failed)
                 {
                     spectranet_debug_printf(
-                        "Spectranet: W5100 S%u TCP recv failed (WSA %d)\\n",
+                        "Spectranet: W5100 S%u TCP recv failed (WSA %d)\n",
                         socket, receive_error);
                     close_socket_handle(socket);
                     sn[SN_SR] = SN_SR_CLOSED;
