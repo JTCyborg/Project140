@@ -8,6 +8,7 @@
 ;   3. Writable common register GAR[0].
 ;   4. TCP socket OPEN/CONNECT/SEND/RECEIVE/CLOSE against the local
 ;      Windows loopback server in run_spectranet_tcp_server.ps1.
+;   5. UDP socket OPEN/SEND/RECEIVE/CLOSE, including the 8-byte RX header.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
@@ -198,7 +199,7 @@ RESPONSE_READY:
         ld ($1401),a            ; Sn_CR = CLOSE
         ld a,($1403)
         or a
-        jr nz,FAIL_CLOSE
+        jp nz,FAIL_CLOSE
         ld hl,MSG_CLOSE
         call EFPRINT
 
