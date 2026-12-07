@@ -1,6 +1,3 @@
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0600 // W5100 TCP keepalive control requires Vista+ Winsock definitions.
-#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <mstcpip.h>
@@ -8,11 +5,14 @@
 #include "std.h"
 #include "emul.h"
 #include "spectranet.h"
-#include "funcs.h"
 #include <stdarg.h>
 
 #include <stdio.h>
 #include <string.h>
+
+// funcs.h is pulled into the precompiled header before ROM_MODE is declared.
+// This module only needs the Port #EF logger, so declare that API directly.
+void log_port_ef(unsigned char val, unsigned cpu);
 
 #pragma comment(lib, "ws2_32.lib")
 
