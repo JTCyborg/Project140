@@ -1,0 +1,71 @@
+; Project140 Spectranet test program
+; Builds a bootable TR-DOS image with BOOT.B autostart loader.
+; The loader loads SPNETTST.C at 8000h and starts it.
+
+        DEVICE ZXSPECTRUM128
+        EMPTYTRD "SpectranetTest.TRD"
+
+        ORG $8000
+START:
+        di
+        xor a
+        out (254),a
+        ld hl,MSG
+PRINT:
+        ld a,(hl)
+        or a
+        jr z,HALT
+        rst $10
+        inc hl
+        jr PRINT
+HALT:
+        ei
+STOP:
+        halt
+        jr STOP
+
+MSG:
+        db 13,10,"PROJECT140 SPECTRANET TEST",13,10
+        db "BOOT.B LOADER: OK",13,10
+        db "READY FOR HARDWARE TESTS",13,10,0
+
+ProgramEnd:
+        ASSERT ProgramEnd <= $B000
+
+; -------------------------------------------------------------------------
+; TR-DOS BASIC autostart loader (BOOT.B).
+; Starts TR-DOS, loads the test binary to 8000h and executes it.
+; -------------------------------------------------------------------------
+        ORG $B000
+CLEAR       EQU $FD
+LOAD        EQU $EF
+CODE        EQU $AF
+REM         EQU $EA
+RANDOMIZE   EQU $F9
+USR         EQU $C0
+OUT_CMD     EQU $DF
+
+basic_loader:
+        DB      0,10
+        DW      l10_len
+l10:    DB      OUT_CMD, "239", $0E, $00, $00, $EF, $00, $00, ",", "1", $0E, $00, $00, $01, $00, $00, ":", CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+l10_len EQU     $-l10
+
+        DB      0,20
+        DW      l20_len
+l20:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
+        DW      15619
+        DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768", $0D
+l20_len EQU     $-l20
+
+        DB      0,30
+        DW      l30_len
+l30:    DB      RANDOMIZE, USR, "32768", $0E, $00, $00
+        DW      32768
+        DB      $0D
+
+        DB      $80
+basic_loader_end:
+
+        SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
+        SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,ProgramEnd-$8000
