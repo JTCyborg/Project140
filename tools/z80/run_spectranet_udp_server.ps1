@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $address = [System.Net.IPAddress]::Parse("127.0.0.1")
 $port = 50002
 $udp = New-Object System.Net.Sockets.UdpClient($port)
-$remote = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)
+$remote = [System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
 
 try {
     Write-Host "[UDP TEST] Listening on 127.0.0.1:$port"
