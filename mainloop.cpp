@@ -153,6 +153,7 @@ void mainloop(const volatile bool &Exit)
          temp.sndblock = !conf.sound.enabled;
          temp.inputblock = temp.vidblock && conf.sound.enabled;
          spectrum_frame();
+          spectranet_service();
          //VideoSaver();
          if(videosaver_state)
             savevideo_gfx();
