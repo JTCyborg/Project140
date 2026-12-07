@@ -26,3 +26,6 @@ msvc/z80/Win32/
 
 # Generated NMAKE dependency file
 /mk.dep
+
+# Local Spectranet Flash dump
+/x32/spectranet.rom
