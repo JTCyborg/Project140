@@ -283,6 +283,24 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
          (unsigned long)comp.flags, cpu->nmi_in_progress ? 1U : 0U);
       fflush(stdout);
    }
+   // The R1002.1 reset delay is a BC countdown at 00CF-00D5.
+   // Log its progress independently of the bounded instruction trace.
+   if (cpu->GetIdx() == 0 && spectranet_is_enabled())
+   {
+      if (trace_pc == 0x00D5 &&
+          ((cpu->bc16 & 0x0FFF) == 0x0FFF || cpu->bc16 == 1 || cpu->bc16 == 0))
+      {
+         printf("[SPECTRANET] RESET-DELAY BC=%04X AF=%04X IX=%04X PC=%04X\\r\\n",
+            cpu->bc16, cpu->af & 0xFFFF, cpu->ix & 0xFFFF, trace_pc);
+         fflush(stdout);
+      }
+      if (trace_pc == 0x00D6)
+      {
+         printf("[SPECTRANET] RESET-DELAY-EXIT BC=%04X AF=%04X IX=%04X\\r\\n",
+            cpu->bc16, cpu->af & 0xFFFF, cpu->ix & 0xFFFF);
+         fflush(stdout);
+      }
+   }
    if (cpu->GetIdx() == 0 && spectranet_pageout_trace_active)
    {
       printf("[SPECTRANET] M1 #%02u PC=%04X OP=%02X NEXT=%04X BANK0=%08lX\r\n",
