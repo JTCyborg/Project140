@@ -798,11 +798,23 @@ void spectranet_reset()
 
 bool spectranet_m1_trap(unsigned address)
 {
-    if (!g_enabled || !(g_control & 0x08) || !g_trap_valid ||
-        g_trap_in_nmi)
+    if (!g_enabled || g_trap_in_nmi)
         return false;
 
     address &= 0xFFFF;
+
+    // Spectranet's fixed CALL trap pages the interface back in when software
+    // calls one of the eight jump-table entry points at 3FF8-3FFF.
+    if (!(g_control & 0x01) && address >= 0x3FF8 && address <= 0x3FFF)
+    {
+        g_control |= 0x05; // PAGEIN + CALLTRAP status
+        g_trap_in_nmi = true;
+        return true;
+    }
+
+    if (!(g_control & 0x08) || !g_trap_valid)
+        return false;
+
     if (g_trap_skip_once && address == g_trap_address)
     {
         g_trap_skip_once = false;
@@ -825,6 +837,11 @@ void spectranet_retn(unsigned return_address)
         return;
 
     g_trap_in_nmi = false;
+    if (g_control & 0x04)
+    {
+        g_control &= (unsigned char)~0x04;
+        return;
+    }
     g_control &= (unsigned char)~0x02;
     if ((return_address & 0xFFFF) == g_trap_address)
         g_trap_skip_once = true;
