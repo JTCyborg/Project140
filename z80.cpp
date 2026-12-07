@@ -192,5 +192,6 @@ void reset(ROM_MODE mode)
    // ESXDOS firmware, SRAM, automapper and SD state are initialized against
    // the final machine configuration before the first Z80 opcode is fetched.
    divmmc_reset();
+   spectranet_reset();
    divmmc_spi_reset_clock((unsigned long long)comp.t_states + cpu.t);
 }
