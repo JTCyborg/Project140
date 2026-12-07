@@ -14,10 +14,21 @@ START:
 PRINT:
         ld a,(hl)
         or a
-        jr z,HALT
+        jr z,EFTEST
         rst $10
         inc hl
         jr PRINT
+; Send a separate diagnostic message to the emulator's Port #EF logger.
+EFTEST:
+        ld hl,EFMSG
+EFLOOP:
+        ld a,(hl)
+        or a
+        jr z,HALT
+        out ($EF),a
+        inc hl
+        jr EFLOOP
+
 HALT:
         ei
 STOP:
@@ -28,6 +39,10 @@ MSG:
         db 13,10,"PROJECT140 SPECTRANET TEST",13,10
         db "BOOT.B LOADER: OK",13,10
         db "READY FOR HARDWARE TESTS",13,10,0
+
+EFMSG:
+        db "PROJECT140 PORT EF TEST",13,10
+        db "TR-DOS PROGRAM OUT EF: OK",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
