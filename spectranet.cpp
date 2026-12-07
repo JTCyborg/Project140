@@ -396,10 +396,10 @@ namespace
         free(adapters);
         if (found)
         {
-            const unsigned char* ip = g_w5100_registers + 0x0001;
             spectranet_debug_printf(
                 "Spectranet: host default gateway %u.%u.%u.%u (%s)\n",
-                ip[0], ip[1], ip[2], ip[3],
+                g_host_gateway[0], g_host_gateway[1],
+                g_host_gateway[2], g_host_gateway[3],
                 selected_wifi ? "active Wi-Fi" : "fallback interface");
         }
         else
