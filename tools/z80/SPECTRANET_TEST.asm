@@ -380,6 +380,157 @@ DNS_REPLY_READY:
         ld hl,MSG_DNS_CLOSE
         call EFPRINT
 
+        ; The first answer RR follows the fixed example.com question.
+        ; RDATA is the resolved IPv4 address (compressed owner name, A/IN).
+        ld a,($2025)
+        cp $C0
+        jp nz,FAIL_DNS_DATA
+        ld a,($2026)
+        cp $0C
+        jp nz,FAIL_DNS_DATA
+        ld a,($2027)
+        or a
+        jp nz,FAIL_DNS_DATA
+        ld a,($2028)
+        cp $01
+        jp nz,FAIL_DNS_DATA
+        ld a,($2029)
+        or a
+        jp nz,FAIL_DNS_DATA
+        ld a,($202A)
+        cp $01
+        jp nz,FAIL_DNS_DATA
+        ld a,($202F)
+        or a
+        jp nz,FAIL_DNS_DATA
+        ld a,($2030)
+        cp $04
+        jp nz,FAIL_DNS_DATA
+        ld a,($2031)
+        ld (TCP_IP),a
+        ld a,($2032)
+        ld (TCP_IP+1),a
+        ld a,($2033)
+        ld (TCP_IP+2),a
+        ld a,($2034)
+        ld (TCP_IP+3),a
+
+        ; Connect to the DNS-resolved example.com address on HTTP port 80.
+        ; No local echo server is involved: this is a real external TCP test.
+        ld a,$01
+        ld ($1400),a            ; Sn_MR = TCP
+        ld a,$C0
+        ld ($1404),a            ; local port C001h
+        ld a,$01
+        ld ($1405),a
+        ld a,(TCP_IP)
+        ld ($140C),a
+        ld a,(TCP_IP+1)
+        ld ($140D),a
+        ld a,(TCP_IP+2)
+        ld ($140E),a
+        ld a,(TCP_IP+3)
+        ld ($140F),a
+        xor a
+        ld ($1410),a            ; destination port 80
+        ld a,80
+        ld ($1411),a
+        ld a,$01
+        ld ($1401),a            ; OPEN
+        ld a,($1403)
+        cp $13                  ; SOCK_INIT
+        jp nz,FAIL_TCP_OPEN
+        ld a,$04
+        ld ($1401),a            ; CONNECT
+
+        ld b,250
+WAIT_TCP_CONNECT:
+        ld a,($1403)
+        cp $17                  ; ESTABLISHED
+        jr z,TCP_CONNECTED
+        ld a,($1402)
+        and $08                 ; TIMEOUT
+        jp nz,FAIL_TCP_CONNECT
+        call WAIT_TICK
+        djnz WAIT_TCP_CONNECT
+        jp FAIL_TCP_CONNECT
+TCP_CONNECTED:
+        ld hl,MSG_TCP_CONNECT
+        call EFPRINT
+
+        ; Send a plain HTTP/1.0 request over the established TCP socket.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,TCP_REQUEST
+        ld de,$2000
+        ld bc,TCP_REQUEST_END-TCP_REQUEST
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,TCP_REQUEST_END-TCP_REQUEST
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; SEND
+
+        ld b,100
+WAIT_TCP_SEND:
+        ld a,($1402)
+        and $10                 ; SEND_OK
+        jr nz,TCP_SEND_READY
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_TCP_SEND
+        call WAIT_TICK
+        djnz WAIT_TCP_SEND
+        jp FAIL_TCP_SEND
+TCP_SEND_READY:
+        ld hl,MSG_TCP_SEND
+        call EFPRINT
+
+        ; Wait for at least the five-byte HTTP status prefix.
+        ld b,150
+WAIT_TCP_REPLY:
+        ld a,($1426)
+        or a
+        jr nz,TCP_REPLY_READY
+        ld a,($1427)
+        cp 5
+        jr nc,TCP_REPLY_READY
+        call WAIT_TICK
+        djnz WAIT_TCP_REPLY
+        jp FAIL_TCP_TIMEOUT
+
+TCP_REPLY_READY:
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'H'
+        jp nz,FAIL_TCP_DATA
+        ld a,($2001)
+        cp 'T'
+        jp nz,FAIL_TCP_DATA
+        ld a,($2002)
+        cp 'T'
+        jp nz,FAIL_TCP_DATA
+        ld a,($2003)
+        cp 'P'
+        jp nz,FAIL_TCP_DATA
+        ld a,($2004)
+        cp '/'
+        jp nz,FAIL_TCP_DATA
+        ld hl,MSG_TCP_RECV
+        call EFPRINT
+
+        ld a,$10
+        ld ($1401),a            ; CLOSE TCP socket
+        ld a,($1403)
+        or a
+        jp nz,FAIL_TCP_CLOSE
+        ld hl,MSG_TCP_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -435,6 +586,24 @@ FAIL_DNS_DATA:
 FAIL_DNS_CLOSE:
         ld hl,ERR_DNS_CLOSE
         jp REPORT_FAIL
+FAIL_TCP_OPEN:
+        ld hl,ERR_TCP_OPEN
+        jp REPORT_FAIL
+FAIL_TCP_CONNECT:
+        ld hl,ERR_TCP_CONNECT
+        jp REPORT_FAIL
+FAIL_TCP_SEND:
+        ld hl,ERR_TCP_SEND
+        jp REPORT_FAIL
+FAIL_TCP_TIMEOUT:
+        ld hl,ERR_TCP_TIMEOUT
+        jp REPORT_FAIL
+FAIL_TCP_DATA:
+        ld hl,ERR_TCP_DATA
+        jp REPORT_FAIL
+FAIL_TCP_CLOSE:
+        ld hl,ERR_TCP_CLOSE
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -489,11 +658,19 @@ MSG_IPRAW_CLOSE:
 MSG_DNS_OPEN:
         db "W5100 UDP SOCKET OPEN: OK",13,10,0
 MSG_DNS_SEND:
-        db "W5100 DNS QUERY TO 1.1.1.1: SENT",13,10,0
+        db "W5100 DNS QUERY VIA WIFI GATEWAY: SENT",13,10,0
 MSG_DNS_RECV:
         db "W5100 DNS RESPONSE FOR EXAMPLE.COM: OK",13,10,0
 MSG_DNS_CLOSE:
         db "W5100 UDP SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_TCP_CONNECT:
+        db "W5100 EXTERNAL TCP CONNECT TO EXAMPLE.COM: OK",13,10,0
+MSG_TCP_SEND:
+        db "W5100 EXTERNAL TCP HTTP REQUEST SEND: OK",13,10,0
+MSG_TCP_RECV:
+        db "W5100 EXTERNAL TCP HTTP RESPONSE: OK",13,10,0
+MSG_TCP_CLOSE:
+        db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -531,12 +708,32 @@ ERR_DNS_DATA:
         db "FAIL: DNS RESPONSE ID / FLAGS / ANSWERS",13,10,0
 ERR_DNS_CLOSE:
         db "FAIL: W5100 UDP SOCKET CLOSE / CLOSED",13,10,0
+ERR_TCP_OPEN:
+        db "FAIL: W5100 TCP SOCKET OPEN",13,10,0
+ERR_TCP_CONNECT:
+        db "FAIL: EXTERNAL TCP CONNECT TO EXAMPLE.COM",13,10,0
+ERR_TCP_SEND:
+        db "FAIL: EXTERNAL TCP HTTP REQUEST SEND",13,10,0
+ERR_TCP_TIMEOUT:
+        db "FAIL: EXTERNAL TCP HTTP RESPONSE TIMEOUT",13,10,0
+ERR_TCP_DATA:
+        db "FAIL: EXTERNAL TCP HTTP RESPONSE DATA",13,10,0
+ERR_TCP_CLOSE:
+        db "FAIL: W5100 TCP SOCKET CLOSE / CLOSED",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
         db $14,$01,$01,$00,$00,$01,$00,$00,$00,$00,$00,$00
         db $07,"example",$03,"com",$00,$00,$01,$00,$01
 DNS_QUERY_END:
+
+TCP_IP:
+        ds 4
+TCP_REQUEST:
+        db "GET / HTTP/1.0",13,10
+        db "Host: example.com",13,10
+        db "Connection: close",13,10,13,10
+TCP_REQUEST_END:
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
