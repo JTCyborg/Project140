@@ -1,7 +1,13 @@
-; Project140 Spectranet test program
+; Project140 Spectranet / W5100 hardware smoke test
 ; Builds a bootable TR-DOS image with BOOT.B autostart loader.
-; The loader loads SPNETTST.C at 8000h and starts it.
-
+; The test reports every checkpoint through emulator Port #EF.
+;
+; Checks:
+;   1. Physical W5100 TX/RX buffer page mapping through page A and page B.
+;   2. W5100 VERSIONR (51h).
+;   3. Writable common register GAR[0].
+;   4. TCP socket 0 OPEN -> INIT (13h) -> CLOSE -> CLOSED (00h).
+;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
 
@@ -11,70 +17,100 @@ START:
         xor a
         out (254),a
         ld hl,MSG
-PRINT:
-        ld a,(hl)
-        or a
-        jr z,EFTEST
-        rst $10
-        inc hl
-        jr PRINT
-; Send a separate diagnostic message to the emulator's Port #EF logger.
-EFTEST:
-        ld hl,EFMSG
-EFLOOP:
-        ld a,(hl)
-        or a
-        jr z,W5100TEST
-        out ($EF),a
-        inc hl
-        jr EFLOOP
+        call EFPRINT
 
-; -------------------------------------------------------------------------
-; W5100 register and socket-state smoke test.
-; The W5100 register block is physical page 40h, selected into page A
-; at 1000h. Socket 0 registers begin at offset 0400h.
-; -------------------------------------------------------------------------
-W5100TEST:
+        ; W5100 buffer pages are physically mapped independently of the
+        ; register page. Verify page A (1000h window) first.
+        ld a,$44
+        ld bc,$003B
+        out (c),a
+        ld a,$A5
+        ld ($1000),a
+        ld a,($1000)
+        cp $A5
+        jr nz,FAIL_PAGE_A
+        ld hl,MSG_PAGE_A
+        call EFPRINT
+
+        ; Verify page B (2000h window) uses the same physical page selector.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld a,$5A
+        ld ($2000),a
+        ld a,($2000)
+        cp $5A
+        jr nz,FAIL_PAGE_B
+        ld hl,MSG_PAGE_B
+        call EFPRINT
+
+        ; Restore page A to W5100 common/socket registers (physical page 40h).
         ld a,$40
         ld bc,$003B
-        out (c),a               ; page A = W5100 register page
-        ld a,($1022)            ; VERSIONR
-        cp $51
-        jr nz,W5100FAIL
+        out (c),a
 
-        ; Check a writable common register.
+        ; VERSIONR is read-only and must identify a W5100 as 51h.
+        ld a,($1022)
+        cp $51
+        jr nz,FAIL_VERSION
+        ld hl,MSG_VERSION
+        call EFPRINT
+
+        ; GAR[0] is writable. Verify the register window and write path.
         ld a,$C0
-        ld ($1001),a            ; GAR[0]
+        ld ($1001),a
         ld a,($1001)
         cp $C0
-        jr nz,W5100FAIL
+        jr nz,FAIL_COMMON
+        ld hl,MSG_COMMON
+        call EFPRINT
 
-        ; Open socket 0 in TCP mode and verify INIT status.
+        ; Open TCP socket 0 and verify INIT status.
         ld a,$01
         ld ($1400),a            ; Sn_MR = TCP
         ld a,$C3
-        ld ($1404),a            ; Sn_PORT = 50000
+        ld ($1404),a            ; Sn_PORT = C350h (50000)
         ld a,$50
         ld ($1405),a
         ld a,$01
         ld ($1401),a            ; Sn_CR = OPEN
         ld a,($1403)            ; Sn_SR
         cp $13
-        jr nz,W5100FAIL
+        jr nz,FAIL_OPEN
+        ld hl,MSG_OPEN
+        call EFPRINT
 
         ; Close socket 0 and verify CLOSED status.
         ld a,$10
         ld ($1401),a            ; Sn_CR = CLOSE
         ld a,($1403)
         or a
-        jr nz,W5100FAIL
+        jr nz,FAIL_CLOSE
+        ld hl,MSG_CLOSE
+        call EFPRINT
 
-        ld hl,W5100OK
+        ld hl,MSG_OK
         call EFPRINT
         jr HALT
 
-W5100FAIL:
-        ld hl,W5100ERR
+FAIL_PAGE_A:
+        ld hl,ERR_PAGE_A
+        jr REPORT_FAIL
+FAIL_PAGE_B:
+        ld hl,ERR_PAGE_B
+        jr REPORT_FAIL
+FAIL_VERSION:
+        ld hl,ERR_VERSION
+        jr REPORT_FAIL
+FAIL_COMMON:
+        ld hl,ERR_COMMON
+        jr REPORT_FAIL
+FAIL_OPEN:
+        ld hl,ERR_OPEN
+        jr REPORT_FAIL
+FAIL_CLOSE:
+        ld hl,ERR_CLOSE
+REPORT_FAIL:
         call EFPRINT
 
 HALT:
@@ -83,6 +119,7 @@ STOP:
         halt
         jr STOP
 
+; Port #EF output. A zero-terminated string is sent byte by byte.
 EFPRINT:
         ld a,(hl)
         or a
@@ -92,23 +129,38 @@ EFPRINT:
         jr EFPRINT
 
 MSG:
-        db 13,10,"PROJECT140 SPECTRANET TEST",13,10
-        db "BOOT.B LOADER: OK",13,10
-        db "READY FOR HARDWARE TESTS",13,10,0
+        db 13,10,"PROJECT140 SPECTRANET TEST START",13,10,0
+MSG_PAGE_A:
+        db "PAGE A BUFFER MAP: OK",13,10,0
+MSG_PAGE_B:
+        db "PAGE B BUFFER MAP: OK",13,10,0
+MSG_VERSION:
+        db "W5100 VERSIONR 51: OK",13,10,0
+MSG_COMMON:
+        db "W5100 COMMON REGISTER R/W: OK",13,10,0
+MSG_OPEN:
+        db "W5100 TCP SOCKET OPEN / INIT: OK",13,10,0
+MSG_CLOSE:
+        db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_OK:
+        db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
-EFMSG:
-        db "PROJECT140 PORT EF TEST",13,10
-        db "TR-DOS PROGRAM OUT EF: OK",13,10,0
-
-W5100OK:
-        db "W5100 REGISTERS AND SOCKET OPEN/CLOSE: OK",13,10,0
-W5100ERR:
-        db "W5100 REGISTER TEST: FAIL",13,10,0
+ERR_PAGE_A:
+        db "FAIL: PAGE A BUFFER MAP",13,10,0
+ERR_PAGE_B:
+        db "FAIL: PAGE B BUFFER MAP",13,10,0
+ERR_VERSION:
+        db "FAIL: W5100 VERSIONR (EXPECTED 51)",13,10,0
+ERR_COMMON:
+        db "FAIL: W5100 COMMON REGISTER R/W",13,10,0
+ERR_OPEN:
+        db "FAIL: TCP SOCKET OPEN / INIT",13,10,0
+ERR_CLOSE:
+        db "FAIL: TCP SOCKET CLOSE / CLOSED",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
 
-; -------------------------------------------------------------------------
 ; -------------------------------------------------------------------------
 ; TR-DOS BASIC autostart loader.
 ; Copied from the working Project138 loader:
