@@ -1011,22 +1011,62 @@ namespace
             }
             else if (state.rx_size < W5100_SOCKET_BUFFER_SIZE)
             {
-                const unsigned available = W5100_SOCKET_BUFFER_SIZE - state.rx_size;
-                const unsigned contiguous = W5100_SOCKET_BUFFER_SIZE -
-                    (state.rx_write & 0x07FF);
-                const unsigned request = available < contiguous ? available : contiguous;
-                int received = recv(state.handle, (char*)packet,
-                    request > sizeof(packet) ? sizeof(packet) : request, 0);
-                if (received > 0)
+                unsigned received_total = 0;
+                bool peer_closed = false;
+                bool receive_failed = false;
+                int receive_error = 0;
+
+                // Drain all data currently available from Winsock. TCP is a
+                // byte stream: one recv() is not guaranteed to return a whole
+                // guest-visible message, and FIN may follow the final payload
+                // in the same service interval.
+                while (state.rx_size < W5100_SOCKET_BUFFER_SIZE)
                 {
-                    ring_copy_in(rx_buffer_base(socket), state.rx_write,
-                        packet, (unsigned)received);
-                    state.rx_write = (unsigned short)(state.rx_write + received);
-                    state.rx_size = (unsigned short)(state.rx_size + received);
+                    const unsigned available =
+                        W5100_SOCKET_BUFFER_SIZE - state.rx_size;
+                    const unsigned contiguous = W5100_SOCKET_BUFFER_SIZE -
+                        (state.rx_write & 0x07FF);
+                    const unsigned request = available < contiguous ?
+                        available : contiguous;
+                    if (!request)
+                        break;
+
+                    const int received = recv(state.handle, (char*)packet,
+                        request > sizeof(packet) ? sizeof(packet) : request, 0);
+                    if (received > 0)
+                    {
+                        ring_copy_in(rx_buffer_base(socket), state.rx_write,
+                            packet, (unsigned)received);
+                        state.rx_write = (unsigned short)(
+                            state.rx_write + received);
+                        state.rx_size = (unsigned short)(
+                            state.rx_size + received);
+                        received_total += (unsigned)received;
+                        continue;
+                    }
+
+                    if (received == 0)
+                    {
+                        peer_closed = true;
+                        break;
+                    }
+
+                    receive_error = WSAGetLastError();
+                    if (receive_error != WSAEWOULDBLOCK)
+                        receive_failed = true;
+                    break;
+                }
+
+                if (received_total)
+                {
                     update_rx_size(socket);
                     set_socket_interrupt(socket, SN_IR_RECV);
+                    spectranet_debug_printf(
+                        "Spectranet: W5100 S%u TCP RX %u bytes (buffer=%u)\\n",
+                        socket, received_total, state.rx_size);
                 }
-                else if (received == 0)
+
+                if (peer_closed)
                 {
                     if (state.disconnecting)
                     {
@@ -1036,10 +1076,17 @@ namespace
                     else
                         sn[SN_SR] = SN_SR_CLOSE_WAIT;
                     set_socket_interrupt(socket, SN_IR_DISCON);
-                    return;
+                    spectranet_debug_printf(
+                        "Spectranet: W5100 S%u TCP peer sent FIN (buffer=%u)\\n",
+                        socket, state.rx_size);
+                    if (state.handle == INVALID_SOCKET)
+                        return;
                 }
-                else if (WSAGetLastError() != WSAEWOULDBLOCK)
+                else if (receive_failed)
                 {
+                    spectranet_debug_printf(
+                        "Spectranet: W5100 S%u TCP recv failed (WSA %d)\\n",
+                        socket, receive_error);
                     close_socket_handle(socket);
                     sn[SN_SR] = SN_SR_CLOSED;
                     set_socket_interrupt(socket, state.disconnecting ?
