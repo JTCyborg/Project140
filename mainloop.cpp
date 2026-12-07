@@ -13,6 +13,7 @@
 #include "emulkeys.h"
 #include "vs1001.h"
 #include "z80.h"
+#include "spectranet.h"
 #include "mainloop.h"
 #include "funcs.h"
 
