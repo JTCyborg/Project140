@@ -81,6 +81,7 @@ using std::max;
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "dxerr.lib")
 #pragma comment(lib, "setupapi.lib")
+#pragma comment(lib, "ws2_32.lib")
 //#pragma comment(linker, "settings.res")
 
 #if _MSC_VER >= 1900
