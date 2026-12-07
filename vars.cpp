@@ -94,6 +94,7 @@ void TMainZ80::CheckNextFrame()
 void TMainZ80::retn()
 {
     nmi_in_progress = false;
+    spectranet_retn(pc);
     set_banks();
 }
 
