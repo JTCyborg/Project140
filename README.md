@@ -5,7 +5,7 @@ Current version: 0.39.0
 
 ## Spectranet development
 
-The Spectranet device is disabled by default. To enable the current hardware-mapping implementation, add this section to `x32/emul.ini`:
+The Spectranet device is disabled by default in `x32/emul.ini`. Set `Enabled=1` in its `[SPECTRANET]` section to enable the board:
 
 ```ini
 [SPECTRANET]
