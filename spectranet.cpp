@@ -1396,8 +1396,8 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
     if (!g_enabled)
         return false;
 
-    // CPLD decodes A0-A7 and A8-A9. The upper address byte on Z80 IN (n)
-    // is the previous accumulator value and must not affect register select.
+    // CPLD decodes A0-A7 and A8-A9. For IN (n),A the previous A value
+    // supplies A8-A9; callers needing a fixed select should use IN A,(C).
     port &= 0x03FF;
     if (port == 0x003B)
     {
