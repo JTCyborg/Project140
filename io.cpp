@@ -125,8 +125,27 @@ void port_ef_log_initialize()
 
 void port_ef_log_set_enabled(unsigned cpu, bool enabled)
 {
-    if (cpu < 2)
-        InterlockedExchange(&g_portEfEnabled[cpu], enabled ? 1 : 0);
+    if (cpu >= 2)
+        return;
+
+    InterlockedExchange(&g_portEfEnabled[cpu], enabled ? 1 : 0);
+    if (!enabled)
+        return;
+
+    // Create the log immediately so its absence cannot be confused with
+    // "no OUT #EF bytes have been emitted yet".
+    char path[MAX_PATH];
+    port_ef_log_get_path(cpu, path, sizeof(path));
+    if (!path[0])
+        return;
+
+    FILE *f = fopen(path, "ab");
+    if (f)
+    {
+        static const char marker[] = "[Port EF logging enabled]\\r\\n";
+        fwrite(marker, 1, sizeof(marker) - 1, f);
+        fclose(f);
+    }
 }
 
 bool port_ef_log_is_enabled(unsigned cpu)
