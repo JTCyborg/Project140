@@ -815,6 +815,7 @@ bool spectranet_m1_trap(unsigned address)
 
     g_trap_fired = true;
     g_trap_in_nmi = true;
+    g_control |= 0x02; // CPLD execution-trap status
     return true;
 }
 
@@ -824,6 +825,7 @@ void spectranet_retn(unsigned return_address)
         return;
 
     g_trap_in_nmi = false;
+    g_control &= (unsigned char)~0x02;
     if ((return_address & 0xFFFF) == g_trap_address)
         g_trap_skip_once = true;
     else
@@ -894,6 +896,8 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
 
     if (port == 0x023B)
     {
+        // A read of TRAPSET resets the CPLD's low/high-byte write toggle.
+        g_trap_low_pending = false;
         value = 0xFF;
         return true;
     }
