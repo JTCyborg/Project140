@@ -92,6 +92,8 @@ namespace
     static bool g_trap_low_pending = false;
     static bool g_trap_valid = false;
     static bool g_trap_fired = false;
+    static bool g_trap_in_nmi = false;
+    static bool g_trap_skip_once = false;
 
     static unsigned char g_flash[FLASH_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
@@ -733,6 +735,8 @@ void spectranet_init(const char* ini_path)
     g_trap_low_pending = false;
     g_trap_valid = false;
     g_trap_fired = false;
+    g_trap_in_nmi = false;
+    g_trap_skip_once = false;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
@@ -785,24 +789,48 @@ void spectranet_reset()
     g_control = 0x01;
     g_trap_address = 0;
     g_trap_low_pending = false;
+    g_trap_valid = false;
     g_trap_fired = false;
+    g_trap_in_nmi = false;
+    g_trap_skip_once = false;
     w5100_reset();
 }
 
 bool spectranet_m1_trap(unsigned address)
 {
     if (!g_enabled || !(g_control & 0x08) || !g_trap_valid ||
-        g_trap_fired || (address & 0xFFFF) != g_trap_address)
+        g_trap_in_nmi)
+        return false;
+
+    address &= 0xFFFF;
+    if (g_trap_skip_once && address == g_trap_address)
+    {
+        g_trap_skip_once = false;
+        g_trap_fired = false;
+        return false;
+    }
+
+    if (g_trap_fired || address != g_trap_address)
         return false;
 
     g_trap_fired = true;
+    g_trap_in_nmi = true;
     return true;
 }
 
 void spectranet_retn(unsigned return_address)
 {
-    if (g_trap_fired && (return_address & 0xFFFF) != g_trap_address)
+    if (!g_trap_in_nmi)
+        return;
+
+    g_trap_in_nmi = false;
+    if ((return_address & 0xFFFF) == g_trap_address)
+        g_trap_skip_once = true;
+    else
+    {
         g_trap_fired = false;
+        g_trap_skip_once = false;
+    }
 }
 
 void spectranet_service()
