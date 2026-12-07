@@ -21,10 +21,15 @@ jobs:
     container:
       image: node:20-bookworm
     steps:
-      - name: Check out Project140 and pinned upstream sources
+      - name: Check out Project140
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
+
+      - name: Initialize only the pinned Spectranet source submodule
+        run: |
+          git submodule sync -- tools/spectranet-src
+          git submodule update --init --recursive --depth=1 -- tools/spectranet-src
 
       - name: Install original Z80 COFF build tools
         run: |
