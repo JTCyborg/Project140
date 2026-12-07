@@ -25,7 +25,8 @@ namespace
     static unsigned char g_page_a = 0;
     static unsigned char g_page_b = 0;
     static unsigned char g_control = 0;
-    static unsigned char g_trap = 0;
+    static unsigned short g_trap_address = 0;
+    static bool g_trap_low_pending = false;
 
     static unsigned char g_flash[FLASH_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
@@ -118,7 +119,8 @@ void spectranet_init(const char* ini_path)
     g_page_a = 0;
     g_page_b = 0;
     g_control = 0;
-    g_trap = 0;
+    g_trap_address = 0;
+    g_trap_low_pending = false;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
@@ -225,7 +227,18 @@ bool spectranet_port_write(unsigned port, unsigned char value)
         g_page_b = value;
         return true;
     case 0x023B:
-        g_trap = value;
+        // TRAPSET accepts two consecutive OUTI writes: low byte, then high byte.
+        if (!g_trap_low_pending)
+        {
+            g_trap_address = (unsigned short)((g_trap_address & 0xFF00) | value);
+            g_trap_low_pending = true;
+        }
+        else
+        {
+            g_trap_address = (unsigned short)((g_trap_address & 0x00FF) |
+                ((unsigned short)value << 8));
+            g_trap_low_pending = false;
+        }
         return true;
     case 0x033B:
         // Bits 1, 2 and 4-7 are read-only CPLD status inputs.
