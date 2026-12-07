@@ -112,6 +112,7 @@ void mainloop()
       temp.sndblock = !conf.sound.enabled;
       temp.inputblock = 0; //temp.vidblock; //Alone Coder
       spectrum_frame();
+          spectranet_service();
 
       // message handling before flip (they paint to rbuf)
       if (!temp.inputblock)
