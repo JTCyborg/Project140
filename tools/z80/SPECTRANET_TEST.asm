@@ -63,6 +63,7 @@ l20_len EQU     $-l20
 l30:    DB      RANDOMIZE, USR, "32768", $0E, $00, $00
         DW      32768
         DB      $0D
+l30_len EQU     $-l30
 
         DB      $80
 basic_loader_end:
