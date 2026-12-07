@@ -7,7 +7,7 @@
 ;   2. W5100 VERSIONR (51h).
 ;   3. Writable W5100 common interrupt-mask register.
 ;   4. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
-;      No local TCP/UDP echo server is required.
+;   5. UDP DNS A lookup for example.com through Cloudflare (1.1.1.1).
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
@@ -249,6 +249,123 @@ ICMP_REPLY_READY:
         ld hl,MSG_IPRAW_CLOSE
         call EFPRINT
 
+        ; Resolve example.com through Cloudflare DNS (1.1.1.1) using the
+        ; emulated W5100 UDP socket. This verifies real outbound UDP and
+        ; reception of a DNS response; no host-side DNS test server is used.
+        ld a,$02
+        ld ($1400),a            ; Sn_MR = UDP
+        xor a
+        ld ($1404),a            ; Sn_PORT = C000h
+        ld a,$C0
+        ld ($1405),a
+        ld a,1
+        ld ($140C),a            ; Sn_DIPR = 1.1.1.1
+        ld ($140D),a
+        ld ($140E),a
+        ld ($140F),a
+        xor a
+        ld ($1410),a            ; Sn_DPORT = 53
+        ld a,53
+        ld ($1411),a
+        ld a,$01
+        ld ($1401),a            ; Sn_CR = OPEN
+        ld a,($1403)
+        cp $22                  ; SOCK_UDP
+        jp nz,FAIL_DNS_OPEN
+        ld hl,MSG_DNS_OPEN
+        call EFPRINT
+
+        ; Copy a standard recursive A query for example.com to TX buffer.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,DNS_QUERY
+        ld de,$2000
+        ld bc,DNS_QUERY_END-DNS_QUERY
+        ldir
+        xor a
+        ld ($1424),a            ; Sn_TX_WR high
+        ld a,DNS_QUERY_END-DNS_QUERY
+        ld ($1425),a            ; Sn_TX_WR low
+        ld a,$20
+        ld ($1401),a            ; Sn_CR = SEND
+
+        ; SEND completes asynchronously in the frame service.
+        ld b,100
+WAIT_DNS_SEND:
+        ld a,($1402)
+        and $10
+        jr nz,DNS_SEND_READY
+        call WAIT_TICK
+        djnz WAIT_DNS_SEND
+        jp FAIL_DNS_SEND
+DNS_SEND_READY:
+        ld hl,MSG_DNS_SEND
+        call EFPRINT
+
+        ; Wait for at least the 8-byte UDP header and 12-byte DNS header.
+        ld b,100
+WAIT_DNS_REPLY:
+        ld a,($1426)
+        or a
+        jr nz,DNS_REPLY_READY
+        ld a,($1427)
+        cp 20
+        jr nc,DNS_REPLY_READY
+        call WAIT_TICK
+        djnz WAIT_DNS_REPLY
+        jp FAIL_DNS_TIMEOUT
+
+DNS_REPLY_READY:
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ; UDP RX header must identify 1.1.1.1:53.
+        ld a,($2000)
+        cp 1
+        jp nz,FAIL_DNS_HEADER
+        ld a,($2001)
+        cp 1
+        jp nz,FAIL_DNS_HEADER
+        ld a,($2002)
+        cp 1
+        jp nz,FAIL_DNS_HEADER
+        ld a,($2003)
+        cp 1
+        jp nz,FAIL_DNS_HEADER
+        ld a,($2004)
+        or a
+        jp nz,FAIL_DNS_HEADER
+        ld a,($2005)
+        cp 53
+        jp nz,FAIL_DNS_HEADER
+
+        ; DNS message begins at 2008h: ID=1401h, QR=1, ANCOUNT > 0.
+        ld a,($2008)
+        cp $14
+        jp nz,FAIL_DNS_DATA
+        ld a,($2009)
+        cp $01
+        jp nz,FAIL_DNS_DATA
+        ld a,($200A)
+        and $80
+        jp z,FAIL_DNS_DATA
+        ld a,($200E)
+        ld b,a
+        ld a,($200F)
+        or b
+        jp z,FAIL_DNS_DATA
+
+        ld hl,MSG_DNS_RECV
+        call EFPRINT
+        ld a,$10
+        ld ($1401),a            ; Sn_CR = CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_DNS_CLOSE
+        ld hl,MSG_DNS_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -285,6 +402,24 @@ FAIL_ICMP_DATA:
         jp REPORT_FAIL
 FAIL_IPRAW_CLOSE:
         ld hl,ERR_IPRAW_CLOSE
+        jp REPORT_FAIL
+FAIL_DNS_OPEN:
+        ld hl,ERR_DNS_OPEN
+        jp REPORT_FAIL
+FAIL_DNS_SEND:
+        ld hl,ERR_DNS_SEND
+        jp REPORT_FAIL
+FAIL_DNS_TIMEOUT:
+        ld hl,ERR_DNS_TIMEOUT
+        jp REPORT_FAIL
+FAIL_DNS_HEADER:
+        ld hl,ERR_DNS_HEADER
+        jp REPORT_FAIL
+FAIL_DNS_DATA:
+        ld hl,ERR_DNS_DATA
+        jp REPORT_FAIL
+FAIL_DNS_CLOSE:
+        ld hl,ERR_DNS_CLOSE
         jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
@@ -337,6 +472,14 @@ MSG_IPRAW_RECV:
         db "W5100 ICMP ECHO REPLY FROM ROUTER: OK",13,10,0
 MSG_IPRAW_CLOSE:
         db "W5100 IPRAW SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_DNS_OPEN:
+        db "W5100 UDP SOCKET OPEN: OK",13,10,0
+MSG_DNS_SEND:
+        db "W5100 DNS QUERY TO 1.1.1.1: SENT",13,10,0
+MSG_DNS_RECV:
+        db "W5100 DNS RESPONSE FOR EXAMPLE.COM: OK",13,10,0
+MSG_DNS_CLOSE:
+        db "W5100 UDP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -362,6 +505,24 @@ ERR_ICMP_DATA:
         db "FAIL: ICMP ECHO REPLY DATA",13,10,0
 ERR_IPRAW_CLOSE:
         db "FAIL: W5100 IPRAW SOCKET CLOSE / CLOSED",13,10,0
+ERR_DNS_OPEN:
+        db "FAIL: W5100 UDP SOCKET OPEN",13,10,0
+ERR_DNS_SEND:
+        db "FAIL: DNS QUERY SEND",13,10,0
+ERR_DNS_TIMEOUT:
+        db "FAIL: DNS RESPONSE TIMEOUT",13,10,0
+ERR_DNS_HEADER:
+        db "FAIL: DNS UDP SOURCE HEADER",13,10,0
+ERR_DNS_DATA:
+        db "FAIL: DNS RESPONSE ID / FLAGS / ANSWERS",13,10,0
+ERR_DNS_CLOSE:
+        db "FAIL: W5100 UDP SOCKET CLOSE / CLOSED",13,10,0
+
+; DNS A query for example.com, transaction ID 1401h.
+DNS_QUERY:
+        db $14,$01,$01,$00,$00,$01,$00,$00,$00,$00,$00,$00
+        db $07,"example",$03,"com",$00,$00,$01,$00,$01
+DNS_QUERY_END:
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
