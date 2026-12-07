@@ -36,7 +36,7 @@ START:
         ld ($1000),a
         ld a,($1000)
         cp $A5
-        jr nz,FAIL_PAGE_A
+        jp nz,FAIL_PAGE_A
         ld hl,MSG_PAGE_A
         call EFPRINT
 
@@ -48,7 +48,7 @@ START:
         ld ($2000),a
         ld a,($2000)
         cp $5A
-        jr nz,FAIL_PAGE_B
+        jp nz,FAIL_PAGE_B
         ld hl,MSG_PAGE_B
         call EFPRINT
 
@@ -60,7 +60,7 @@ START:
         ; VERSIONR is read-only and must identify a W5100 as 51h.
         ld a,($1022)
         cp $51
-        jr nz,FAIL_VERSION
+        jp nz,FAIL_VERSION
         ld hl,MSG_VERSION
         call EFPRINT
 
@@ -69,7 +69,7 @@ START:
         ld ($1001),a
         ld a,($1001)
         cp $C0
-        jr nz,FAIL_COMMON
+        jp nz,FAIL_COMMON
         ld hl,MSG_COMMON
         call EFPRINT
 
@@ -84,7 +84,7 @@ START:
         ld ($1401),a            ; Sn_CR = OPEN
         ld a,($1403)            ; Sn_SR
         cp $13
-        jr nz,FAIL_OPEN
+        jp nz,FAIL_OPEN
         ld hl,MSG_OPEN
         call EFPRINT
 
