@@ -490,6 +490,9 @@ namespace
             state.rx_size = (unsigned short)(state.rx_size - actual);
             state.rx_committed = new_rd;
             update_rx_size(socket);
+            // W5100 reasserts RECV when unread data remains after RECV.
+            if (state.rx_size)
+                set_socket_interrupt(socket, SN_IR_RECV);
             break;
         }
 
