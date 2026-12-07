@@ -56,6 +56,7 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
    cpu->r_low++; cpu->t += 4;
    static bool spectranet_pageout_trace_active = false;
    static unsigned spectranet_pageout_trace_count = 0;
+   static unsigned spectranet_boot_trace_count = 0;
    if (cpu->GetIdx() == 0)
    {
        if (!cpu->nmi_in_progress && spectranet_m1_trap(cpu->pc))
@@ -77,6 +78,13 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
    }
    const unsigned trace_pc = cpu->pc & 0xFFFF;
    unsigned char opcode = cpu->MemIf->xm(cpu->pc++);
+   if (cpu->GetIdx() == 0 && spectranet_is_enabled() && spectranet_boot_trace_count < 512)
+   {
+       spectranet_boot_trace("[SPECTRANET] BOOT #%03u PC=%04X OP=%02X NEXT=%04X SP=%04X BANK0=%08lX FLAGS=%08lX NMI=%u\\r\\n",
+           ++spectranet_boot_trace_count, trace_pc, opcode, cpu->pc & 0xFFFF,
+           cpu->sp & 0xFFFF, (unsigned long)(bankr[0] - memory),
+           (unsigned long)comp.flags, cpu->nmi_in_progress ? 1U : 0U);
+   }
    if (cpu->GetIdx() == 0 && spectranet_pageout_trace_active)
    {
        spectranet_boot_trace("[SPECTRANET] M1 #%02u PC=%04X OP=%02X NEXT=%04X BANK0=%08lX\r\n",
