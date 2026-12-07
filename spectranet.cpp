@@ -2,6 +2,9 @@
 
 #include <mstcpip.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <icmpapi.h>
+#include <stdlib.h>
 #include "emul.h"
 #include "spectranet.h"
 #include <stdarg.h>
@@ -14,6 +17,7 @@
 void log_port_ef(unsigned char val, unsigned cpu);
 
 #pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "iphlpapi.lib")
 
 namespace
 {
@@ -64,6 +68,7 @@ namespace
         SN_DHAR0 = 0x06,
         SN_DIPR0 = 0x0C,
         SN_DPORT0 = 0x10,
+        SN_PROTO = 0x14,
         SN_TX_FSR0 = 0x20,
         SN_TX_RD0 = 0x22,
         SN_TX_WR0 = 0x24,
@@ -323,6 +328,204 @@ namespace
         write_be16(sn + SN_TX_FSR0, free_size);
     }
 
+    static bool update_host_gateway()
+    {
+        memset(g_w5100_registers + 0x0001, 0, 4);
+
+        ULONG buffer_size = 0;
+        ULONG result = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS,
+            0, 0, &buffer_size);
+        if (result != ERROR_BUFFER_OVERFLOW || !buffer_size)
+            return false;
+
+        IP_ADAPTER_ADDRESSES* adapters =
+            (IP_ADAPTER_ADDRESSES*)malloc(buffer_size);
+        if (!adapters)
+            return false;
+
+        result = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS,
+            0, adapters, &buffer_size);
+        if (result != NO_ERROR)
+        {
+            free(adapters);
+            return false;
+        }
+
+        bool found = false;
+        // Prefer an active Wi-Fi interface; fall back to another active
+        // interface with an IPv4 default gateway.
+        for (unsigned pass = 0; pass < 2 && !found; ++pass)
+        {
+            for (IP_ADAPTER_ADDRESSES* adapter = adapters;
+                adapter && !found; adapter = adapter->Next)
+            {
+                if (adapter->OperStatus != IfOperStatusUp)
+                    continue;
+                const bool is_wifi = adapter->IfType == IF_TYPE_IEEE80211;
+                if ((pass == 0 && !is_wifi) || (pass == 1 && is_wifi))
+                    continue;
+
+                for (IP_ADAPTER_GATEWAY_ADDRESS_LH* gateway =
+                    adapter->FirstGatewayAddress;
+                    gateway; gateway = gateway->Next)
+                {
+                    if (!gateway->Address.lpSockaddr ||
+                        gateway->Address.lpSockaddr->sa_family != AF_INET)
+                        continue;
+
+                    const sockaddr_in* address =
+                        (const sockaddr_in*)gateway->Address.lpSockaddr;
+                    if (!address->sin_addr.s_addr)
+                        continue;
+
+                    memcpy(g_w5100_registers + 0x0001,
+                        &address->sin_addr.s_addr, 4);
+                    found = true;
+                    break;
+                }
+            }
+        }
+
+        free(adapters);
+        if (found)
+        {
+            const unsigned char* ip = g_w5100_registers + 0x0001;
+            spectranet_debug_printf(
+                "Spectranet: host default gateway %u.%u.%u.%u%s\n",
+                ip[0], ip[1], ip[2], ip[3],
+                " (preferred active Wi-Fi)");
+        }
+        else
+            spectranet_debug_printf(
+                "Spectranet: no active IPv4 default gateway found\n");
+        return found;
+    }
+
+    static unsigned short icmp_checksum(const unsigned char* data,
+        unsigned length)
+    {
+        unsigned long sum = 0;
+        for (unsigned i = 0; i + 1 < length; i += 2)
+            sum += ((unsigned long)data[i] << 8) | data[i + 1];
+        if (length & 1)
+            sum += (unsigned long)data[length - 1] << 8;
+        while (sum >> 16)
+            sum = (sum & 0xFFFF) + (sum >> 16);
+        return (unsigned short)~sum;
+    }
+
+    // Translate a guest W5100 IPRAW/ICMP SEND into a Windows ICMP Echo
+    // request. W5100 RX data is returned in its six-byte packet-info format:
+    // source IPv4 address, ICMP data length, then the ICMP message.
+    static bool w5100_send_ipraw(unsigned socket)
+    {
+        unsigned char* sn = socket_registers(socket);
+        const unsigned short wr = read_be16(sn + SN_TX_WR0);
+        const unsigned short rd = read_be16(sn + SN_TX_RD0);
+        const unsigned short count = (unsigned short)(wr - rd);
+        if (sn[SN_PROTO] != 1 || count < 8 ||
+            count > W5100_SOCKET_BUFFER_SIZE)
+            return false;
+
+        unsigned char request[W5100_SOCKET_BUFFER_SIZE];
+        ring_copy_out(tx_buffer_base(socket), rd, request, count);
+        if (request[0] != 8 || request[1] != 0)
+            return false;
+
+        IPAddr destination = 0;
+        memcpy(&destination, sn + SN_DIPR0, 4);
+        if (!destination)
+            return false;
+
+        HANDLE icmp = IcmpCreateFile();
+        if (icmp == INVALID_HANDLE_VALUE)
+            return false;
+
+        unsigned char reply_storage[4096];
+        memset(reply_storage, 0, sizeof(reply_storage));
+        const DWORD payload_size = count - 8;
+        const DWORD replies = IcmpSendEcho(icmp, destination,
+            request + 8, payload_size, 0, reply_storage,
+            sizeof(reply_storage), 1500);
+        const DWORD error = replies ? NO_ERROR : GetLastError();
+
+        if (!replies)
+        {
+            IcmpCloseHandle(icmp);
+            if (error == IP_REQ_TIMED_OUT || error == ERROR_TIMEOUT)
+            {
+                // The request was issued; no Echo Reply arrived before timeout.
+                write_be16(sn + SN_TX_RD0, wr);
+                update_tx_free(socket);
+                spectranet_debug_printf(
+                    "Spectranet: W5100 IPRAW ICMP request timed out (%u)\n",
+                    error);
+                return true;
+            }
+            spectranet_debug_printf(
+                "Spectranet: W5100 IPRAW ICMP API failed (%u)\n", error);
+            return false;
+        }
+
+        PICMP_ECHO_REPLY reply = (PICMP_ECHO_REPLY)reply_storage;
+        if (reply->Status != IP_SUCCESS ||
+            (unsigned)reply->DataSize + 8 + 6 > W5100_SOCKET_BUFFER_SIZE)
+        {
+            IcmpCloseHandle(icmp);
+            write_be16(sn + SN_TX_RD0, wr);
+            update_tx_free(socket);
+            spectranet_debug_printf(
+                "Spectranet: W5100 IPRAW ICMP reply status=%u\n",
+                reply->Status);
+            return true;
+        }
+
+        unsigned char packet_info[6];
+        memcpy(packet_info, &reply->Address, 4);
+        write_be16(packet_info + 4, (unsigned short)(reply->DataSize + 8));
+
+        unsigned char echo_reply[2048];
+        echo_reply[0] = 0; // ICMP Echo Reply
+        echo_reply[1] = 0;
+        echo_reply[2] = 0;
+        echo_reply[3] = 0;
+        echo_reply[4] = request[4];
+        echo_reply[5] = request[5];
+        echo_reply[6] = request[6];
+        echo_reply[7] = request[7];
+        if (reply->DataSize)
+            memcpy(echo_reply + 8, reply->Data, reply->DataSize);
+        const unsigned short checksum =
+            icmp_checksum(echo_reply, (unsigned)reply->DataSize + 8);
+        write_be16(echo_reply + 2, checksum);
+        IcmpCloseHandle(icmp);
+
+        const unsigned total = 6 + (unsigned)reply->DataSize + 8;
+        if (g_sockets[socket].rx_size + total > W5100_SOCKET_BUFFER_SIZE)
+            return false;
+
+        const unsigned base = rx_buffer_base(socket);
+        ring_copy_in(base, g_sockets[socket].rx_write, packet_info, 6);
+        g_sockets[socket].rx_write =
+            (unsigned short)(g_sockets[socket].rx_write + 6);
+        ring_copy_in(base, g_sockets[socket].rx_write, echo_reply,
+            (unsigned)reply->DataSize + 8);
+        g_sockets[socket].rx_write = (unsigned short)(
+            g_sockets[socket].rx_write + reply->DataSize + 8);
+        g_sockets[socket].rx_size =
+            (unsigned short)(g_sockets[socket].rx_size + total);
+        update_rx_size(socket);
+
+        write_be16(sn + SN_TX_RD0, wr);
+        update_tx_free(socket);
+        set_socket_interrupt(socket, SN_IR_RECV);
+        spectranet_debug_printf(
+            "Spectranet: W5100 IPRAW ICMP reply from %u.%u.%u.%u (%u bytes)\n",
+            packet_info[0], packet_info[1], packet_info[2], packet_info[3],
+            (unsigned)reply->DataSize + 8);
+        return true;
+    }
+
     static void w5100_reset()
     {
         initialize_socket_handles();
@@ -364,6 +567,7 @@ namespace
         g_w5100_registers[W5100_RCR] = 0x08;
         g_w5100_registers[W5100_RMSR] = 0x55;
         g_w5100_registers[W5100_TMSR] = 0x55;
+        update_host_gateway();
     }
 
     static bool start_tcp_keepalive(socket_state& state)
@@ -562,10 +766,33 @@ namespace
             break;
 
         case SN_CR_SEND:
+            if (sn[SN_SR] == SN_SR_IPRAW && mode == 0x03)
+            {
+                if (w5100_send_ipraw(socket))
+                    set_socket_interrupt(socket, SN_IR_SEND_OK);
+                else
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+            }
+            else if (sn[SN_SR] == SN_SR_ESTABLISHED ||
+                sn[SN_SR] == SN_SR_UDP)
+            {
+                const unsigned short wr = read_be16(sn + SN_TX_WR0);
+                const unsigned short rd = read_be16(sn + SN_TX_RD0);
+                const unsigned short count = (unsigned short)(wr - rd);
+                if (count && count <= W5100_SOCKET_BUFFER_SIZE)
+                {
+                    state.send_remaining = count;
+                    state.send_pending = true;
+                }
+                else if (!count)
+                    set_socket_interrupt(socket, SN_IR_SEND_OK);
+            }
+            else
+                set_socket_interrupt(socket, SN_IR_TIMEOUT);
+            break;
+
         case SN_CR_SEND_MAC:
-            if ((command == SN_CR_SEND && (sn[SN_SR] == SN_SR_ESTABLISHED ||
-                    sn[SN_SR] == SN_SR_UDP)) ||
-                (command == SN_CR_SEND_MAC && sn[SN_SR] == SN_SR_UDP))
+            if (sn[SN_SR] == SN_SR_UDP)
             {
                 const unsigned short wr = read_be16(sn + SN_TX_WR0);
                 const unsigned short rd = read_be16(sn + SN_TX_RD0);
