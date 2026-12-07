@@ -202,9 +202,141 @@ RESPONSE_READY:
         ld hl,MSG_CLOSE
         call EFPRINT
 
+        ; UDP socket 0: send PING to the local Windows UDP echo server.
+        ; The W5100 RX buffer must prepend the 8-byte UDP source header.
+        ld a,$02
+        ld ($1400),a            ; Sn_MR = UDP
+        ld a,$C3
+        ld ($1404),a            ; Sn_PORT = C350h (50000)
+        ld a,$50
+        ld ($1405),a
+        ld a,$01
+        ld ($1401),a            ; Sn_CR = OPEN
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_UDP_OPEN
+
+        ; Destination 127.0.0.1:50002
+        ld a,$7F
+        ld ($140C),a
+        xor a
+        ld ($140D),a
+        ld ($140E),a
+        ld a,$01
+        ld ($140F),a
+        ld a,$C3
+        ld ($1410),a
+        ld a,$52
+        ld ($1411),a
+
+        ; Page B = 44h exposes socket 0 TX buffer.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld a,'P'
+        ld ($2000),a
+        ld a,'I'
+        ld ($2001),a
+        ld a,'N'
+        ld ($2002),a
+        ld a,'G'
+        ld ($2003),a
+        xor a
+        ld ($1424),a            ; Sn_TX_WR = 0004h
+        ld a,$04
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; Sn_CR = SEND
+
+        ld b,100
+WAIT_UDP_SEND:
+        ld a,($1402)
+        and $10                ; Sn_IR_SEND_OK
+        jp nz,UDP_SEND_COMPLETE
+        ld a,($1402)
+        and $08                ; Sn_IR_TIMEOUT
+        jp nz,FAIL_UDP_SEND
+        call WAIT_TICK
+        djnz WAIT_UDP_SEND
+        jp FAIL_UDP_SEND
+
+UDP_SEND_COMPLETE:
+        ld hl,MSG_UDP_SEND
+        call EFPRINT
+
+        ; A UDP datagram is received with an 8-byte source header + 4 bytes.
+        ld b,100
+WAIT_UDP_RESPONSE:
+        ld a,($1426)            ; Sn_RX_RSR high byte
+        or a
+        jp nz,UDP_RESPONSE_READY
+        ld a,($1427)            ; Sn_RX_RSR low byte
+        cp 12
+        jp nc,UDP_RESPONSE_READY
+        call WAIT_TICK
+        djnz WAIT_UDP_RESPONSE
+        jp FAIL_UDP_RESPONSE
+
+UDP_RESPONSE_READY:
+        ; Page B = 46h exposes socket 0 RX buffer.
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ; Validate source address and UDP payload length in the 8-byte header.
+        ld a,($2000)
+        cp $7F
+        jp nz,FAIL_UDP_HEADER
+        ld a,($2001)
+        or a
+        jp nz,FAIL_UDP_HEADER
+        ld a,($2002)
+        or a
+        jp nz,FAIL_UDP_HEADER
+        ld a,($2003)
+        cp $01
+        jp nz,FAIL_UDP_HEADER
+        ld a,($2006)
+        or a
+        jp nz,FAIL_UDP_HEADER
+        ld a,($2007)
+        cp $04
+        jp nz,FAIL_UDP_HEADER
+
+        ; Validate PONG after the 8-byte UDP header.
+        ld a,($2008)
+        cp 'P'
+        jp nz,FAIL_UDP_DATA
+        ld a,($2009)
+        cp 'O'
+        jp nz,FAIL_UDP_DATA
+        ld a,($200A)
+        cp 'N'
+        jp nz,FAIL_UDP_DATA
+        ld a,($200B)
+        cp 'G'
+        jp nz,FAIL_UDP_DATA
+        ld hl,MSG_UDP_RECV
+        call EFPRINT
+
+        ; Consume the complete 12-byte UDP frame (header + payload).
+        xor a
+        ld ($1428),a            ; Sn_RX_RD = 000Ch
+        ld a,$0C
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; Sn_CR = RECV
+
+        ld a,$10
+        ld ($1401),a            ; Sn_CR = CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_UDP_CLOSE
+        ld hl,MSG_UDP_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
-        jr HALT
+        jp HALT
 
 FAIL_PAGE_A:
         ld hl,ERR_PAGE_A
@@ -223,6 +355,30 @@ FAIL_OPEN:
         jr REPORT_FAIL
 FAIL_CLOSE:
         ld hl,ERR_CLOSE
+        jp REPORT_FAIL
+FAIL_UDP_OPEN:
+        ld hl,ERR_UDP_OPEN
+        jp REPORT_FAIL
+FAIL_UDP_SEND:
+        ld hl,ERR_UDP_SEND
+        jp UDP_NETWORK_FAIL
+FAIL_UDP_RESPONSE:
+        ld hl,ERR_UDP_RESPONSE
+        jp UDP_NETWORK_FAIL
+FAIL_UDP_HEADER:
+        ld hl,ERR_UDP_HEADER
+        jp UDP_NETWORK_FAIL
+FAIL_UDP_DATA:
+        ld hl,ERR_UDP_DATA
+        jp UDP_NETWORK_FAIL
+FAIL_UDP_CLOSE:
+        ld hl,ERR_UDP_CLOSE
+        jp REPORT_FAIL
+UDP_NETWORK_FAIL:
+        push hl
+        ld a,$10
+        ld ($1401),a            ; Close UDP socket before reporting failure.
+        pop hl
         jp REPORT_FAIL
 FAIL_CONNECT:
         ld hl,ERR_CONNECT
@@ -292,6 +448,12 @@ MSG_TCP_RECV:
         db "W5100 TCP RECEIVE PONG: OK",13,10,0
 MSG_CLOSE:
         db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_UDP_SEND:
+        db "W5100 UDP SEND PING: OK",13,10,0
+MSG_UDP_RECV:
+        db "W5100 UDP RECEIVE PONG / HEADER: OK",13,10,0
+MSG_UDP_CLOSE:
+        db "W5100 UDP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -315,6 +477,18 @@ ERR_RESPONSE:
         db "FAIL: TCP RESPONSE TIMEOUT",13,10,0
 ERR_DATA:
         db "FAIL: TCP RESPONSE IS NOT PONG",13,10,0
+ERR_UDP_OPEN:
+        db "FAIL: UDP SOCKET OPEN",13,10,0
+ERR_UDP_SEND:
+        db "FAIL: UDP SEND PING",13,10,0
+ERR_UDP_RESPONSE:
+        db "FAIL: UDP RESPONSE TIMEOUT",13,10,0
+ERR_UDP_HEADER:
+        db "FAIL: UDP RX HEADER",13,10,0
+ERR_UDP_DATA:
+        db "FAIL: UDP RESPONSE IS NOT PONG",13,10,0
+ERR_UDP_CLOSE:
+        db "FAIL: UDP SOCKET CLOSE / CLOSED",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
