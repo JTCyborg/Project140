@@ -242,7 +242,7 @@ namespace
                 socket_bits |= (unsigned char)(1U << i);
         }
         g_w5100_registers[W5100_IR] =
-            (unsigned char)((g_w5100_registers[W5100_IR] & 0xF0) | socket_bits);
+            (unsigned char)((g_w5100_registers[W5100_IR] & 0xE0) | socket_bits);
     }
 
     static void set_socket_interrupt(unsigned socket, unsigned char bits)
