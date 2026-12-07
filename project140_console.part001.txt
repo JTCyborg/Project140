@@ -1,0 +1,21 @@
+UnrealSpeccy 0.39.0 by SMT, Dec  7 2026
+Integrated YM2203 version 1.4A by Tatsuyuki Satoh, Jarek Burczynski, Alone Coder
+ *** new versions & sources -> http://dlcorp.nedopc.com/viewforum.php?f=8 ***
+cpu: AMD Ryzen 7 3700U with Radeon Vega Mobile Gfx 15.8.1 [MMX:YES,SSE:YES,SSE2:YES,TSCINV:YES] TSC at 2295 MHz
+ini: c:\temp\trdos\140\x32\emul.ini
+ISA VGA adapter: disabled ([ISA_VGA] Enabled)
+gfx: 4096Mb VRAM available
+error: enabling SE_INC_BASE_PRIORITY_PRIVILEGE, C0000061
+error: program not run as administrator or SE_INC_BASE_PRIORITY_PRIVILEGE is not enabled via group policy
+REALTIME_PRIORITY_CLASS not available, fallback to HIGH_PRIORITY_CLASS
+error: ROM file C:\Temp\trdos\140\x32\bootgs.rom not found
+error: invalid ROM size for NGS (need 512kb), NGS disabled
+
+error: can't find label file C:\Temp\trdos\140\x32\sos.l
+warning: libpng12.dll not found or wrong version -> png support disabled
+warning: zlib1.dll not found or wrong version -> csw 2.0 support disabled
+Spectranet: Flash image loaded (131072/131072 bytes): spectranet.rom
+Spectranet: Flash model SST39SF010A (4 KiB sectors)
+Spectranet: W5100 network card connected (Winsock 2.2)
+
+see you later!
