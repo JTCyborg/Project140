@@ -150,6 +150,20 @@ void spectranet_init(const char* ini_path)
     }
 }
 
+void spectranet_reset()
+{
+    if (!g_enabled)
+        return;
+
+    g_page_a = 0;
+    g_page_b = 0;
+    // The CPLD pages in the fixed boot ROM after a hardware reset.
+    g_control = 0x01;
+    g_trap = 0;
+    memset(g_w5100_registers, 0x00, sizeof(g_w5100_registers));
+    memset(g_w5100_buffers, 0x00, sizeof(g_w5100_buffers));
+}
+
 bool spectranet_is_enabled()
 {
     return g_enabled;
