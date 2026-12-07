@@ -69,6 +69,8 @@ namespace
         SN_SR_LISTEN = 0x14,
         SN_SR_SYNSENT = 0x15,
         SN_SR_ESTABLISHED = 0x17,
+        SN_SR_FIN_WAIT = 0x18,
+        SN_SR_CLOSE_WAIT = 0x1C,
         SN_SR_UDP = 0x22,
         SN_SR_IPRAW = 0x32,
         SN_SR_MACRAW = 0x42
@@ -79,9 +81,11 @@ namespace
         SOCKET handle;
         bool connecting;
         bool listening;
+        bool disconnecting;
         bool send_pending;
         unsigned short send_remaining;
         DWORD connect_started;
+        DWORD disconnect_started;
         unsigned short rx_write;
         unsigned short rx_size;
         unsigned short rx_committed;
@@ -140,9 +144,11 @@ namespace
             g_sockets[i].handle = INVALID_SOCKET;
             g_sockets[i].connecting = false;
             g_sockets[i].listening = false;
+            g_sockets[i].disconnecting = false;
             g_sockets[i].send_pending = false;
             g_sockets[i].send_remaining = 0;
             g_sockets[i].connect_started = 0;
+            g_sockets[i].disconnect_started = 0;
             g_sockets[i].rx_write = 0;
             g_sockets[i].rx_size = 0;
             g_sockets[i].rx_committed = 0;
@@ -160,9 +166,11 @@ namespace
         }
         state.connecting = false;
         state.listening = false;
+        state.disconnecting = false;
         state.send_pending = false;
         state.send_remaining = 0;
         state.connect_started = 0;
+        state.disconnect_started = 0;
     }
 
     static unsigned char* socket_registers(unsigned socket)
@@ -296,9 +304,11 @@ namespace
             socket_state& state = g_sockets[i];
             state.connecting = false;
             state.listening = false;
+            state.disconnecting = false;
             state.send_pending = false;
             state.send_remaining = 0;
             state.connect_started = 0;
+            state.disconnect_started = 0;
             state.rx_write = 0;
             state.rx_size = 0;
             state.rx_committed = 0;
@@ -412,7 +422,29 @@ namespace
             break;
 
         case SN_CR_DISCON:
-            if (sn[SN_SR] != SN_SR_CLOSED)
+            if (sn[SN_SR] == SN_SR_ESTABLISHED && state.handle != INVALID_SOCKET)
+            {
+                if (shutdown(state.handle, SD_SEND) == 0)
+                {
+                    state.disconnecting = true;
+                    state.disconnect_started = GetTickCount();
+                    sn[SN_SR] = SN_SR_FIN_WAIT;
+                }
+                else
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
+            else if (sn[SN_SR] == SN_SR_CLOSE_WAIT && state.handle != INVALID_SOCKET)
+            {
+                shutdown(state.handle, SD_SEND);
+                close_socket_handle(socket);
+                sn[SN_SR] = SN_SR_CLOSED;
+                set_socket_interrupt(socket, SN_IR_DISCON);
+            }
+            else if (sn[SN_SR] != SN_SR_CLOSED)
             {
                 close_socket_handle(socket);
                 sn[SN_SR] = SN_SR_CLOSED;
@@ -536,7 +568,20 @@ namespace
         if (state.handle == INVALID_SOCKET)
             return;
 
-        if (sn[SN_SR] == SN_SR_ESTABLISHED || sn[SN_SR] == SN_SR_UDP)
+        if (state.disconnecting)
+        {
+            const DWORD elapsed = (DWORD)(GetTickCount() - state.disconnect_started);
+            if ((unsigned long)elapsed >= w5100_retry_timeout_ms())
+            {
+                close_socket_handle(socket);
+                sn[SN_SR] = SN_SR_CLOSED;
+                set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                return;
+            }
+        }
+
+        if (sn[SN_SR] == SN_SR_ESTABLISHED || sn[SN_SR] == SN_SR_FIN_WAIT ||
+            sn[SN_SR] == SN_SR_UDP)
         {
             unsigned char packet[2048];
             if (sn[SN_SR] == SN_SR_UDP)
@@ -580,8 +625,13 @@ namespace
                 }
                 else if (received == 0)
                 {
-                    close_socket_handle(socket);
-                    sn[SN_SR] = SN_SR_CLOSED;
+                    if (state.disconnecting)
+                    {
+                        close_socket_handle(socket);
+                        sn[SN_SR] = SN_SR_CLOSED;
+                    }
+                    else
+                        sn[SN_SR] = SN_SR_CLOSE_WAIT;
                     set_socket_interrupt(socket, SN_IR_DISCON);
                     return;
                 }
@@ -589,7 +639,8 @@ namespace
                 {
                     close_socket_handle(socket);
                     sn[SN_SR] = SN_SR_CLOSED;
-                    set_socket_interrupt(socket, SN_IR_DISCON);
+                    set_socket_interrupt(socket, state.disconnecting ?
+                        SN_IR_TIMEOUT : SN_IR_DISCON);
                     return;
                 }
             }
