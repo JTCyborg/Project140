@@ -1399,7 +1399,7 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
     // CPLD decodes A0-A7 and A8-A9. For IN (n),A the previous A value
     // supplies A8-A9; callers needing a fixed select should use IN A,(C).
     port &= 0x03FF;
-    if (port == 0x003B)
+    if (port == 0x033B)
     {
         value = g_control;
         return true;
