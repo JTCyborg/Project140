@@ -73,7 +73,7 @@ LIBS=$(LIBS) sndrender/snd.lib z80/z80.lib
 
 SRCS=emul.cpp std.cpp i486/i486.cpp i486/pc_platform.cpp atm.cpp cheat.cpp config.cpp dbgbpx.cpp dbgcmd.cpp dbglabls.cpp \
     dbgmem.cpp dbgoth.cpp dbgpaint.cpp dbgreg.cpp dbgrwdlg.cpp dbgtrace.cpp \
-        debug.cpp debugger_window.cpp divmmc_rewrite.cpp draw.cpp drawnomc.cpp draw_384.cpp dx.cpp dxerr.cpp dxovr.cpp \
+        debug.cpp debugger_window.cpp divmmc_rewrite.cpp spectranet.cpp draw.cpp drawnomc.cpp draw_384.cpp dx.cpp dxerr.cpp dxovr.cpp \
         dxrcopy.cpp dxrend.cpp dxrendch.cpp dxrframe.cpp dxr_4bpp.cpp dxr_512.cpp \
         dxr_advm.cpp dxr_atm.cpp dxr_atm0.cpp dxr_atm2.cpp dxr_atm4.cpp dxr_atm6.cpp \
         dxr_atm7.cpp profi.cpp \
