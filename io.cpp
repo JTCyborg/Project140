@@ -16,6 +16,7 @@
 #include "upd765.h"
 #include "vga_adapter.h"
 #include "divmmc.h"
+#include "spectranet.h"
 #include "i486/spectrum_zxbus.h"
 #include "z80asm.h"
 
@@ -180,6 +181,7 @@ void log_port_ef(unsigned char val, unsigned cpu)
 void out(unsigned port, unsigned char val)
 {
    port &= 0xFFFF;
+   if (spectranet_port_write(port, val)) return;
    if ((port & 0xFF) == 0xEF)
        log_port_ef(val, 0);
 
@@ -1275,6 +1277,9 @@ __inline unsigned char in1(unsigned port)
 
 unsigned char in(unsigned port)
 {
+   unsigned char spectranet_value;
+   if (spectranet_port_read(port, spectranet_value))
+       return spectranet_value;
    brk_port_val = in1(port);
    if ((port & 0xFF) >= 0x40 && (port & 0xFF) <= 0x4D)
    {
