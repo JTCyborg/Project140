@@ -27,6 +27,9 @@ namespace
 
         W5100_MR = 0x0000,
         W5100_IR = 0x0015,
+        W5100_IMR = 0x0016,
+        W5100_RTR0 = 0x0017,
+        W5100_RCR = 0x0019,
         W5100_RMSR = 0x001A,
         W5100_TMSR = 0x001B,
 
@@ -78,6 +81,7 @@ namespace
         bool listening;
         bool send_pending;
         unsigned short send_remaining;
+        DWORD connect_started;
         unsigned short rx_write;
         unsigned short rx_size;
         unsigned short rx_committed;
@@ -138,6 +142,7 @@ namespace
             g_sockets[i].listening = false;
             g_sockets[i].send_pending = false;
             g_sockets[i].send_remaining = 0;
+            g_sockets[i].connect_started = 0;
             g_sockets[i].rx_write = 0;
             g_sockets[i].rx_size = 0;
             g_sockets[i].rx_committed = 0;
@@ -157,6 +162,7 @@ namespace
         state.listening = false;
         state.send_pending = false;
         state.send_remaining = 0;
+        state.connect_started = 0;
     }
 
     static unsigned char* socket_registers(unsigned socket)
@@ -225,11 +231,34 @@ namespace
         return bind(s, (sockaddr*)&local, sizeof(local)) != SOCKET_ERROR;
     }
 
+    static void update_common_interrupts()
+    {
+        // W5100 common IR socket bits mirror whether each Sn_IR is non-zero.
+        // The socket interrupt mask affects the physical /INT output, not IR.
+        unsigned char socket_bits = 0;
+        for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
+        {
+            if (socket_registers(i)[SN_IR] != 0)
+                socket_bits |= (unsigned char)(1U << i);
+        }
+        g_w5100_registers[W5100_IR] =
+            (unsigned char)((g_w5100_registers[W5100_IR] & 0xF0) | socket_bits);
+    }
+
     static void set_socket_interrupt(unsigned socket, unsigned char bits)
     {
         unsigned char* sn = socket_registers(socket);
         sn[SN_IR] |= bits;
-        g_w5100_registers[W5100_IR] |= (unsigned char)(1U << socket);
+        update_common_interrupts();
+    }
+
+    static unsigned long w5100_retry_timeout_ms()
+    {
+        const unsigned short retry_time =
+            read_be16(g_w5100_registers + W5100_RTR0);
+        const unsigned retries = (unsigned)g_w5100_registers[W5100_RCR] + 1;
+        // RTR units are 100 microseconds; Windows timer resolution is milliseconds.
+        return (unsigned long)(((unsigned long)retry_time * retries + 9) / 10);
     }
 
     static void update_rx_size(unsigned socket)
@@ -269,6 +298,7 @@ namespace
             state.listening = false;
             state.send_pending = false;
             state.send_remaining = 0;
+            state.connect_started = 0;
             state.rx_write = 0;
             state.rx_size = 0;
             state.rx_committed = 0;
@@ -278,6 +308,9 @@ namespace
             write_be16(sn + SN_TX_FSR0, W5100_SOCKET_BUFFER_SIZE);
         }
 
+        g_w5100_registers[W5100_RTR0] = 0x07;
+        g_w5100_registers[W5100_RTR0 + 1] = 0xD0;
+        g_w5100_registers[W5100_RCR] = 0x08;
         g_w5100_registers[W5100_RMSR] = 0x55;
         g_w5100_registers[W5100_TMSR] = 0x55;
     }
@@ -299,6 +332,7 @@ namespace
             update_rx_size(socket);
             update_tx_free(socket);
             sn[SN_IR] = 0;
+            update_common_interrupts();
             if (mode == 0x01) sn[SN_SR] = SN_SR_INIT;
             else if (mode == 0x02)
             {
@@ -358,6 +392,7 @@ namespace
                         WSAGetLastError() == WSAEINPROGRESS)
                     {
                         state.connecting = true;
+                        state.connect_started = GetTickCount();
                         sn[SN_SR] = SN_SR_SYNSENT;
                     }
                     else
@@ -389,6 +424,7 @@ namespace
             close_socket_handle(socket);
             sn[SN_SR] = SN_SR_CLOSED;
             sn[SN_IR] = 0;
+            update_common_interrupts();
             state.rx_write = state.rx_size = state.rx_committed = 0;
             write_be16(sn + SN_TX_RD0, 0);
             write_be16(sn + SN_TX_WR0, 0);
@@ -443,6 +479,15 @@ namespace
 
         if (state.connecting)
         {
+            const DWORD elapsed = (DWORD)(GetTickCount() - state.connect_started);
+            if ((unsigned long)elapsed >= w5100_retry_timeout_ms())
+            {
+                close_socket_handle(socket);
+                sn[SN_SR] = SN_SR_CLOSED;
+                set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                return;
+            }
+
             fd_set writable, errors;
             FD_ZERO(&writable);
             FD_ZERO(&errors);
@@ -644,7 +689,24 @@ namespace
 
             if (offset == W5100_IR)
             {
-                g_w5100_registers[offset] &= (unsigned char)~value;
+                // Global non-socket causes are write-one-to-clear. Socket
+                // summary bits are derived from Sn_IR and reassert as needed.
+                g_w5100_registers[offset] &= (unsigned char)~(value & 0xF0);
+                update_common_interrupts();
+                return;
+            }
+
+            if (offset == W5100_IMR)
+            {
+                // Bit 4 is reserved in the W5100 interrupt mask register.
+                g_w5100_registers[offset] = (unsigned char)(value & 0xEF);
+                return;
+            }
+
+            if (offset == W5100_RTR0 || offset == W5100_RTR0 + 1 ||
+                offset == W5100_RCR)
+            {
+                g_w5100_registers[offset] = value;
                 return;
             }
 
@@ -669,6 +731,7 @@ namespace
         if (reg == SN_IR)
         {
             sn[SN_IR] &= (unsigned char)~value;
+            update_common_interrupts();
             return;
         }
 
