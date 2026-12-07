@@ -1187,6 +1187,12 @@ namespace
             reg == SN_RX_RSR0 || reg == SN_RX_RSR0 + 1)
             return;
 
+        if (reg >= SN_DIPR0 && reg < SN_DIPR0 + 4)
+        {
+            spectranet_debug_printf(
+                "Spectranet: W5100 S%u DIPR[%u] <= %02X\\n",
+                socket, reg - SN_DIPR0, value);
+        }
         sn[reg] = value;
     }
 
