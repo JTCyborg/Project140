@@ -1,15 +1,14 @@
-#include "std.h"
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
+#include "std.h"
 #include "spectranet.h"
 
 #include <stdio.h>
 #include <string.h>
 
-// Spectranet physical memory:
-//   00-1F: 128 KiB Flash
-//   40:    W5100 register aperture
-//   44-47: W5100 TX/RX buffer RAM
-//   C0-DF: 128 KiB SRAM
+#pragma comment(lib, "ws2_32.lib")
+
 namespace
 {
     enum
@@ -24,10 +23,10 @@ namespace
         W5100_SOCKET_BASE = 0x0400,
         W5100_SOCKET_STRIDE = 0x0100,
         W5100_SOCKET_REG_SIZE = 0x0030,
+        W5100_SOCKET_BUFFER_SIZE = 0x0800,
 
         W5100_MR = 0x0000,
         W5100_IR = 0x0015,
-        W5100_IMR = 0x0016,
         W5100_RMSR = 0x001A,
         W5100_TMSR = 0x001B,
 
@@ -35,6 +34,10 @@ namespace
         SN_CR = 0x01,
         SN_IR = 0x02,
         SN_SR = 0x03,
+        SN_PORT0 = 0x04,
+        SN_DHAR0 = 0x06,
+        SN_DIPR0 = 0x0C,
+        SN_DPORT0 = 0x10,
         SN_TX_FSR0 = 0x20,
         SN_TX_RD0 = 0x22,
         SN_TX_WR0 = 0x24,
@@ -67,7 +70,21 @@ namespace
         SN_SR_MACRAW = 0x42
     };
 
+    struct socket_state
+    {
+        SOCKET handle;
+        bool connecting;
+        bool listening;
+        bool send_pending;
+        unsigned short send_remaining;
+        unsigned short rx_write;
+        unsigned short rx_size;
+        unsigned short rx_committed;
+    };
+
     static bool g_enabled = false;
+    static bool g_winsock_started = false;
+    static bool g_socket_handles_initialized = false;
     static unsigned char g_page_a = 0;
     static unsigned char g_page_b = 0;
     static unsigned char g_control = 0;
@@ -78,6 +95,45 @@ namespace
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_w5100_registers[W5100_REGISTER_SIZE];
     static unsigned char g_w5100_buffers[4 * PAGE_SIZE];
+    static socket_state g_sockets[W5100_SOCKET_COUNT];
+
+    static void initialize_socket_handles()
+    {
+        if (g_socket_handles_initialized)
+            return;
+        for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
+        {
+            g_sockets[i].handle = INVALID_SOCKET;
+            g_sockets[i].connecting = false;
+            g_sockets[i].listening = false;
+            g_sockets[i].send_pending = false;
+            g_sockets[i].send_remaining = 0;
+            g_sockets[i].rx_write = 0;
+            g_sockets[i].rx_size = 0;
+            g_sockets[i].rx_committed = 0;
+        }
+        g_socket_handles_initialized = true;
+    }
+
+    static void close_socket_handle(unsigned socket)
+    {
+        socket_state& state = g_sockets[socket];
+        if (state.handle != INVALID_SOCKET)
+        {
+            closesocket(state.handle);
+            state.handle = INVALID_SOCKET;
+        }
+        state.connecting = false;
+        state.listening = false;
+        state.send_pending = false;
+        state.send_remaining = 0;
+    }
+
+    static unsigned char* socket_registers(unsigned socket)
+    {
+        return g_w5100_registers + W5100_SOCKET_BASE +
+            socket * W5100_SOCKET_STRIDE;
+    }
 
     static unsigned short read_be16(const unsigned char* p)
     {
@@ -90,25 +146,107 @@ namespace
         p[1] = (unsigned char)value;
     }
 
-    static unsigned char* socket_registers(unsigned socket)
+    static unsigned short tx_buffer_base(unsigned socket)
     {
-        return g_w5100_registers + W5100_SOCKET_BASE +
-            socket * W5100_SOCKET_STRIDE;
+        return (unsigned short)(socket * W5100_SOCKET_BUFFER_SIZE);
+    }
+
+    static unsigned short rx_buffer_base(unsigned socket)
+    {
+        return (unsigned short)(0x2000 + socket * W5100_SOCKET_BUFFER_SIZE);
+    }
+
+    static void ring_copy_out(unsigned base, unsigned short pointer,
+        unsigned char* destination, unsigned count)
+    {
+        for (unsigned i = 0; i < count; ++i)
+            destination[i] = g_w5100_buffers[base + ((pointer + i) & 0x07FF)];
+    }
+
+    static void ring_copy_in(unsigned base, unsigned short pointer,
+        const unsigned char* source, unsigned count)
+    {
+        for (unsigned i = 0; i < count; ++i)
+            g_w5100_buffers[base + ((pointer + i) & 0x07FF)] = source[i];
+    }
+
+    static SOCKET create_nonblocking_socket(int type)
+    {
+        SOCKET s = socket(AF_INET, type, type == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP);
+        if (s == INVALID_SOCKET)
+            return INVALID_SOCKET;
+
+        u_long nonblocking = 1;
+        if (ioctlsocket(s, FIONBIO, &nonblocking) == SOCKET_ERROR)
+        {
+            closesocket(s);
+            return INVALID_SOCKET;
+        }
+        return s;
+    }
+
+    static bool bind_local_port(SOCKET s, unsigned char* sn)
+    {
+        sockaddr_in local;
+        memset(&local, 0, sizeof(local));
+        local.sin_family = AF_INET;
+        local.sin_addr.s_addr = htonl(INADDR_ANY);
+        local.sin_port = htons(read_be16(sn + SN_PORT0));
+        return bind(s, (sockaddr*)&local, sizeof(local)) != SOCKET_ERROR;
+    }
+
+    static void set_socket_interrupt(unsigned socket, unsigned char bits)
+    {
+        unsigned char* sn = socket_registers(socket);
+        sn[SN_IR] |= bits;
+        g_w5100_registers[W5100_IR] |= (unsigned char)(1U << socket);
+    }
+
+    static void update_rx_size(unsigned socket)
+    {
+        unsigned char* sn = socket_registers(socket);
+        write_be16(sn + SN_RX_RSR0, g_sockets[socket].rx_size);
+    }
+
+    static void update_tx_free(unsigned socket)
+    {
+        unsigned char* sn = socket_registers(socket);
+        const unsigned short wr = read_be16(sn + SN_TX_WR0);
+        const unsigned short rd = read_be16(sn + SN_TX_RD0);
+        const unsigned used = (unsigned short)(wr - rd) & 0xFFFF;
+        const unsigned short free_size = used >= W5100_SOCKET_BUFFER_SIZE ? 0 :
+            (unsigned short)(W5100_SOCKET_BUFFER_SIZE - used);
+        write_be16(sn + SN_TX_FSR0, free_size);
     }
 
     static void w5100_reset()
     {
+        initialize_socket_handles();
+        if (g_winsock_started)
+        {
+            for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
+                close_socket_handle(i);
+        }
+
         memset(g_w5100_registers, 0, sizeof(g_w5100_registers));
         memset(g_w5100_buffers, 0, sizeof(g_w5100_buffers));
 
         for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
         {
+            socket_state& state = g_sockets[i];
+            state.connecting = false;
+            state.listening = false;
+            state.send_pending = false;
+            state.send_remaining = 0;
+            state.rx_write = 0;
+            state.rx_size = 0;
+            state.rx_committed = 0;
+
             unsigned char* sn = socket_registers(i);
             sn[SN_SR] = SN_SR_CLOSED;
-            write_be16(sn + SN_TX_FSR0, 0x0800);
+            write_be16(sn + SN_TX_FSR0, W5100_SOCKET_BUFFER_SIZE);
         }
 
-        // W5100 default memory allocation: 2 KiB TX + 2 KiB RX per socket.
         g_w5100_registers[W5100_RMSR] = 0x55;
         g_w5100_registers[W5100_TMSR] = 0x55;
     }
@@ -116,14 +254,33 @@ namespace
     static void w5100_socket_command(unsigned socket, unsigned char command)
     {
         unsigned char* sn = socket_registers(socket);
+        socket_state& state = g_sockets[socket];
         const unsigned char mode = sn[SN_MR] & 0x0F;
 
         switch (command)
         {
         case SN_CR_OPEN:
+            close_socket_handle(socket);
+            state.rx_write = state.rx_size = state.rx_committed = 0;
+            write_be16(sn + SN_TX_RD0, 0);
+            write_be16(sn + SN_TX_WR0, 0);
+            write_be16(sn + SN_RX_RD0, 0);
+            update_rx_size(socket);
+            update_tx_free(socket);
             sn[SN_IR] = 0;
             if (mode == 0x01) sn[SN_SR] = SN_SR_INIT;
-            else if (mode == 0x02) sn[SN_SR] = SN_SR_UDP;
+            else if (mode == 0x02)
+            {
+                state.handle = create_nonblocking_socket(SOCK_DGRAM);
+                if (state.handle != INVALID_SOCKET && bind_local_port(state.handle, sn))
+                    sn[SN_SR] = SN_SR_UDP;
+                else
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
             else if (mode == 0x03) sn[SN_SR] = SN_SR_IPRAW;
             else if (mode == 0x04) sn[SN_SR] = SN_SR_MACRAW;
             else sn[SN_SR] = SN_SR_CLOSED;
@@ -131,49 +288,292 @@ namespace
 
         case SN_CR_LISTEN:
             if (sn[SN_SR] == SN_SR_INIT)
-                sn[SN_SR] = SN_SR_LISTEN;
+            {
+                state.handle = create_nonblocking_socket(SOCK_STREAM);
+                if (state.handle != INVALID_SOCKET &&
+                    bind_local_port(state.handle, sn) &&
+                    listen(state.handle, SOMAXCONN) != SOCKET_ERROR)
+                {
+                    state.listening = true;
+                    sn[SN_SR] = SN_SR_LISTEN;
+                }
+                else
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
             break;
 
         case SN_CR_CONNECT:
             if (sn[SN_SR] == SN_SR_INIT)
-                sn[SN_SR] = SN_SR_SYNSENT;
+            {
+                state.handle = create_nonblocking_socket(SOCK_STREAM);
+                if (state.handle != INVALID_SOCKET && bind_local_port(state.handle, sn))
+                {
+                    sockaddr_in remote;
+                    memset(&remote, 0, sizeof(remote));
+                    remote.sin_family = AF_INET;
+                    memcpy(&remote.sin_addr.s_addr, sn + SN_DIPR0, 4);
+                    remote.sin_port = htons(read_be16(sn + SN_DPORT0));
+                    int result = connect(state.handle, (sockaddr*)&remote, sizeof(remote));
+                    if (result == 0)
+                    {
+                        sn[SN_SR] = SN_SR_ESTABLISHED;
+                        set_socket_interrupt(socket, SN_IR_CON);
+                    }
+                    else if (WSAGetLastError() == WSAEWOULDBLOCK ||
+                        WSAGetLastError() == WSAEINPROGRESS)
+                    {
+                        state.connecting = true;
+                        sn[SN_SR] = SN_SR_SYNSENT;
+                    }
+                    else
+                    {
+                        close_socket_handle(socket);
+                        sn[SN_SR] = SN_SR_CLOSED;
+                        set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                    }
+                }
+                else
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
             break;
 
         case SN_CR_DISCON:
             if (sn[SN_SR] != SN_SR_CLOSED)
             {
+                close_socket_handle(socket);
                 sn[SN_SR] = SN_SR_CLOSED;
-                sn[SN_IR] |= SN_IR_DISCON;
+                set_socket_interrupt(socket, SN_IR_DISCON);
             }
             break;
 
         case SN_CR_CLOSE:
+            close_socket_handle(socket);
             sn[SN_SR] = SN_SR_CLOSED;
             sn[SN_IR] = 0;
-            write_be16(sn + SN_TX_FSR0, 0x0800);
+            state.rx_write = state.rx_size = state.rx_committed = 0;
             write_be16(sn + SN_TX_RD0, 0);
             write_be16(sn + SN_TX_WR0, 0);
-            write_be16(sn + SN_RX_RSR0, 0);
             write_be16(sn + SN_RX_RD0, 0);
+            update_rx_size(socket);
+            update_tx_free(socket);
             break;
 
         case SN_CR_SEND:
         case SN_CR_SEND_MAC:
         case SN_CR_SEND_KEEP:
-            // The command is accepted. Winsock transport will complete it
-            // in the network-service layer added after this register model.
+            if (sn[SN_SR] == SN_SR_ESTABLISHED || sn[SN_SR] == SN_SR_UDP)
+            {
+                const unsigned short wr = read_be16(sn + SN_TX_WR0);
+                const unsigned short rd = read_be16(sn + SN_TX_RD0);
+                const unsigned short count = (unsigned short)(wr - rd);
+                if (count && count <= W5100_SOCKET_BUFFER_SIZE)
+                {
+                    state.send_remaining = count;
+                    state.send_pending = true;
+                }
+                else if (!count)
+                    set_socket_interrupt(socket, SN_IR_SEND_OK);
+            }
             break;
 
         case SN_CR_RECV:
-            // RX buffer consumption is accounted for by the network layer.
+        {
+            const unsigned short new_rd = read_be16(sn + SN_RX_RD0);
+            const unsigned short consumed = (unsigned short)(new_rd - state.rx_committed);
+            const unsigned short actual = consumed > state.rx_size ?
+                state.rx_size : consumed;
+            state.rx_size = (unsigned short)(state.rx_size - actual);
+            state.rx_committed = new_rd;
+            update_rx_size(socket);
             break;
+        }
 
         default:
             break;
         }
 
-        // W5100 command register is self-clearing.
         sn[SN_CR] = 0;
+    }
+
+    static void w5100_service_socket(unsigned socket)
+    {
+        socket_state& state = g_sockets[socket];
+        unsigned char* sn = socket_registers(socket);
+        if (state.handle == INVALID_SOCKET)
+            return;
+
+        if (state.connecting)
+        {
+            fd_set writable, errors;
+            FD_ZERO(&writable);
+            FD_ZERO(&errors);
+            FD_SET(state.handle, &writable);
+            FD_SET(state.handle, &errors);
+            timeval timeout = { 0, 0 };
+            if (select(0, 0, &writable, &errors, &timeout) > 0)
+            {
+                int error = 0;
+                int length = sizeof(error);
+                getsockopt(state.handle, SOL_SOCKET, SO_ERROR, (char*)&error, &length);
+                state.connecting = false;
+                if (!error)
+                {
+                    sn[SN_SR] = SN_SR_ESTABLISHED;
+                    set_socket_interrupt(socket, SN_IR_CON);
+                }
+                else
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
+        }
+
+        if (state.listening && state.handle != INVALID_SOCKET)
+        {
+            sockaddr_in remote;
+            int remote_length = sizeof(remote);
+            SOCKET accepted = accept(state.handle, (sockaddr*)&remote, &remote_length);
+            if (accepted != INVALID_SOCKET)
+            {
+                u_long nonblocking = 1;
+                ioctlsocket(accepted, FIONBIO, &nonblocking);
+                close_socket_handle(socket);
+                state.handle = accepted;
+                state.listening = false;
+                sn[SN_SR] = SN_SR_ESTABLISHED;
+                set_socket_interrupt(socket, SN_IR_CON);
+                memcpy(sn + SN_DIPR0, &remote.sin_addr.s_addr, 4);
+                write_be16(sn + SN_DPORT0, ntohs(remote.sin_port));
+            }
+        }
+
+        if (state.handle == INVALID_SOCKET)
+            return;
+
+        if (sn[SN_SR] == SN_SR_ESTABLISHED || sn[SN_SR] == SN_SR_UDP)
+        {
+            unsigned char packet[2048];
+            if (sn[SN_SR] == SN_SR_UDP)
+            {
+                sockaddr_in from;
+                int from_length = sizeof(from);
+                int received = recvfrom(state.handle, (char*)packet + 8,
+                    sizeof(packet) - 8, 0, (sockaddr*)&from, &from_length);
+                if (received > 0 && state.rx_size + (unsigned)received + 8 <= W5100_SOCKET_BUFFER_SIZE)
+                {
+                    unsigned char header[8];
+                    memcpy(header, &from.sin_addr.s_addr, 4);
+                    write_be16(header + 4, ntohs(from.sin_port));
+                    write_be16(header + 6, (unsigned short)received);
+                    const unsigned base = rx_buffer_base(socket);
+                    ring_copy_in(base, state.rx_write, header, 8);
+                    state.rx_write = (unsigned short)((state.rx_write + 8) & 0x07FF);
+                    ring_copy_in(base, state.rx_write, packet + 8, (unsigned)received);
+                    state.rx_write = (unsigned short)((state.rx_write + received) & 0x07FF);
+                    state.rx_size = (unsigned short)(state.rx_size + received + 8);
+                    update_rx_size(socket);
+                    set_socket_interrupt(socket, SN_IR_RECV);
+                }
+            }
+            else if (state.rx_size < W5100_SOCKET_BUFFER_SIZE)
+            {
+                const unsigned available = W5100_SOCKET_BUFFER_SIZE - state.rx_size;
+                const unsigned contiguous = W5100_SOCKET_BUFFER_SIZE -
+                    (state.rx_write & 0x07FF);
+                const unsigned request = available < contiguous ? available : contiguous;
+                int received = recv(state.handle, (char*)packet,
+                    request > sizeof(packet) ? sizeof(packet) : request, 0);
+                if (received > 0)
+                {
+                    ring_copy_in(rx_buffer_base(socket), state.rx_write,
+                        packet, (unsigned)received);
+                    state.rx_write = (unsigned short)((state.rx_write + received) & 0x07FF);
+                    state.rx_size = (unsigned short)(state.rx_size + received);
+                    update_rx_size(socket);
+                    set_socket_interrupt(socket, SN_IR_RECV);
+                }
+                else if (received == 0)
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_DISCON);
+                    return;
+                }
+                else if (WSAGetLastError() != WSAEWOULDBLOCK)
+                {
+                    close_socket_handle(socket);
+                    sn[SN_SR] = SN_SR_CLOSED;
+                    set_socket_interrupt(socket, SN_IR_DISCON);
+                    return;
+                }
+            }
+        }
+
+        if (state.send_pending && state.handle != INVALID_SOCKET)
+        {
+            const unsigned short rd = read_be16(sn + SN_TX_RD0);
+            const unsigned base = tx_buffer_base(socket);
+            const unsigned contiguous = W5100_SOCKET_BUFFER_SIZE - (rd & 0x07FF);
+            const unsigned request = state.send_remaining < contiguous ?
+                state.send_remaining : contiguous;
+
+            if (sn[SN_SR] == SN_SR_UDP)
+            {
+                unsigned char packet[W5100_SOCKET_BUFFER_SIZE];
+                ring_copy_out(base, rd, packet, state.send_remaining);
+                sockaddr_in remote;
+                memset(&remote, 0, sizeof(remote));
+                remote.sin_family = AF_INET;
+                memcpy(&remote.sin_addr.s_addr, sn + SN_DIPR0, 4);
+                remote.sin_port = htons(read_be16(sn + SN_DPORT0));
+                int sent = sendto(state.handle, (const char*)packet,
+                    state.send_remaining, 0, (sockaddr*)&remote, sizeof(remote));
+                if (sent == state.send_remaining)
+                {
+                    write_be16(sn + SN_TX_RD0, (unsigned short)(rd + sent));
+                    state.send_remaining = 0;
+                    state.send_pending = false;
+                    set_socket_interrupt(socket, SN_IR_SEND_OK);
+                }
+                else if (sent == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK)
+                {
+                    state.send_pending = false;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
+            else
+            {
+                unsigned char packet[W5100_SOCKET_BUFFER_SIZE];
+                ring_copy_out(base, rd, packet, request);
+                int sent = send(state.handle, (const char*)packet, request, 0);
+                if (sent > 0)
+                {
+                    write_be16(sn + SN_TX_RD0, (unsigned short)(rd + sent));
+                    state.send_remaining = (unsigned short)(state.send_remaining - sent);
+                    if (!state.send_remaining)
+                    {
+                        state.send_pending = false;
+                        set_socket_interrupt(socket, SN_IR_SEND_OK);
+                    }
+                }
+                else if (sent == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK)
+                {
+                    state.send_pending = false;
+                    set_socket_interrupt(socket, SN_IR_TIMEOUT);
+                }
+            }
+            update_tx_free(socket);
+        }
     }
 
     static unsigned char w5100_read(unsigned offset)
@@ -190,17 +590,9 @@ namespace
         if (socket >= W5100_SOCKET_COUNT || reg >= W5100_SOCKET_REG_SIZE)
             return 0x00;
 
-        unsigned char* sn = socket_registers(socket);
         if (reg == SN_TX_FSR0 || reg == SN_TX_FSR0 + 1)
-        {
-            // Fixed 2 KiB TX buffer allocation per socket for now.
-            const unsigned short used = (unsigned short)(
-                read_be16(sn + SN_TX_WR0) - read_be16(sn + SN_TX_RD0));
-            const unsigned short free_size = used >= 0x0800 ? 0 :
-                (unsigned short)(0x0800 - used);
-            write_be16(sn + SN_TX_FSR0, free_size);
-        }
-        return sn[reg];
+            update_tx_free(socket);
+        return socket_registers(socket)[reg];
     }
 
     static void w5100_write(unsigned offset, unsigned char value)
@@ -219,7 +611,6 @@ namespace
                 return;
             }
 
-            // Interrupt status bits are cleared by writing a one.
             if (offset == W5100_IR)
             {
                 g_w5100_registers[offset] &= (unsigned char)~value;
@@ -250,7 +641,6 @@ namespace
             return;
         }
 
-        // Socket status and receive-size registers are read-only.
         if (reg == SN_SR || reg == SN_RX_RSR0 || reg == SN_RX_RSR0 + 1)
             return;
 
@@ -274,8 +664,7 @@ namespace
             return true;
         }
 
-        if (page >= W5100_BUFFER_PAGE_FIRST &&
-            page <= W5100_BUFFER_PAGE_LAST)
+        if (page >= W5100_BUFFER_PAGE_FIRST && page <= W5100_BUFFER_PAGE_LAST)
         {
             value = g_w5100_buffers[
                 (unsigned)(page - W5100_BUFFER_PAGE_FIRST) * PAGE_SIZE + offset];
@@ -297,7 +686,6 @@ namespace
     {
         offset &= PAGE_SIZE - 1;
 
-        // Flash programming/erase command sequences are not implemented yet.
         if (page < FLASH_PAGE_COUNT)
             return true;
 
@@ -307,8 +695,7 @@ namespace
             return true;
         }
 
-        if (page >= W5100_BUFFER_PAGE_FIRST &&
-            page <= W5100_BUFFER_PAGE_LAST)
+        if (page >= W5100_BUFFER_PAGE_FIRST && page <= W5100_BUFFER_PAGE_LAST)
         {
             g_w5100_buffers[
                 (unsigned)(page - W5100_BUFFER_PAGE_FIRST) * PAGE_SIZE + offset] = value;
@@ -335,6 +722,7 @@ namespace
 
 void spectranet_init(const char* ini_path)
 {
+    initialize_socket_handles();
     g_enabled = false;
     g_page_a = 0;
     g_page_b = 0;
@@ -353,6 +741,16 @@ void spectranet_init(const char* ini_path)
     if (!g_enabled)
         return;
 
+    WSADATA data;
+    const int wsa_result = WSAStartup(MAKEWORD(2, 2), &data);
+    if (wsa_result != 0)
+    {
+        printf("Spectranet: WSAStartup failed (%d), networking disabled\n", wsa_result);
+        g_enabled = false;
+        return;
+    }
+    g_winsock_started = true;
+
     char image_path[MAX_PATH] = "spectranet.rom";
     GetPrivateProfileStringA("SPECTRANET", "FlashImage", "spectranet.rom",
         image_path, sizeof(image_path), ini_path);
@@ -362,14 +760,15 @@ void spectranet_init(const char* ini_path)
     {
         const size_t loaded = fread(g_flash, 1, sizeof(g_flash), image);
         fclose(image);
-        printf("Spectranet: enabled, flash image loaded (%u/%u bytes): %s\n",
+        printf("Spectranet: Flash image loaded (%u/%u bytes): %s\n",
             (unsigned)loaded, (unsigned)sizeof(g_flash), image_path);
     }
     else
     {
-        printf("Spectranet: enabled, flash image not found: %s (Flash reads as FF)\n",
+        printf("Spectranet: Flash image not found: %s (Flash reads as FF)\n",
             image_path);
     }
+    printf("Spectranet: W5100 network emulation enabled (Winsock 2.2)\n");
 }
 
 void spectranet_reset()
@@ -383,6 +782,28 @@ void spectranet_reset()
     g_trap_address = 0;
     g_trap_low_pending = false;
     w5100_reset();
+}
+
+void spectranet_service()
+{
+    if (!g_enabled || !g_winsock_started)
+        return;
+    for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
+        w5100_service_socket(i);
+}
+
+void spectranet_done()
+{
+    if (g_socket_handles_initialized && g_winsock_started)
+    {
+        for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
+            close_socket_handle(i);
+    }
+    if (g_winsock_started)
+    {
+        WSACleanup();
+        g_winsock_started = false;
+    }
 }
 
 bool spectranet_is_enabled()
@@ -459,7 +880,6 @@ bool spectranet_port_write(unsigned port, unsigned char value)
         }
         return true;
     case 0x033B:
-        // PAGEIN and programmable-trap enable are writable control bits.
         g_control = (unsigned char)((g_control & (unsigned char)~0x09) |
             (value & 0x09));
         return true;
