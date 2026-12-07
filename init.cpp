@@ -19,6 +19,7 @@
 #include "z80/tables.h"
 #include "dbgbpx.h"
 #include "vga_adapter.h"
+#include "spectranet.h"
 
 #include "util.h"
 
@@ -129,6 +130,7 @@ void init_all(int argc, char **argv)
    video_permanent_tables();
    init_ie_help();
    load_config(config);
+   spectranet_init(ininame);
    const bool isa_vga_enabled = GetPrivateProfileInt("ISA_VGA", "Enabled", 1, ininame) != 0;
    isa_vga_adapter_set_present(isa_vga_enabled);
    printf("ISA VGA adapter: %s ([ISA_VGA] Enabled)\n", isa_vga_enabled ? "enabled" : "disabled");
