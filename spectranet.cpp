@@ -28,9 +28,10 @@ namespace
         va_end(args);
         buffer[sizeof(buffer) - 1] = 0;
 
+        // Emulator diagnostics belong to the host console only. Port EF is reserved
+        // for bytes explicitly written by the emulated Z80 program.
         printf("%s", buffer);
-        for (const unsigned char* p = (const unsigned char*)buffer; *p; ++p)
-            log_port_ef(*p, 0);
+        fflush(stdout);
     }
 
     enum
