@@ -43,6 +43,7 @@ namespace
         SN_TX_WR0 = 0x24,
         SN_RX_RSR0 = 0x26,
         SN_RX_RD0 = 0x28,
+        SN_RX_WR0 = 0x2A,
 
         SN_CR_OPEN = 0x01,
         SN_CR_LISTEN = 0x02,
@@ -234,6 +235,7 @@ namespace
     {
         unsigned char* sn = socket_registers(socket);
         write_be16(sn + SN_RX_RSR0, g_sockets[socket].rx_size);
+        write_be16(sn + SN_RX_WR0, g_sockets[socket].rx_write);
     }
 
     static void update_tx_free(unsigned socket)
@@ -505,9 +507,9 @@ namespace
                     write_be16(header + 6, (unsigned short)received);
                     const unsigned base = rx_buffer_base(socket);
                     ring_copy_in(base, state.rx_write, header, 8);
-                    state.rx_write = (unsigned short)((state.rx_write + 8) & 0x07FF);
+                    state.rx_write = (unsigned short)(state.rx_write + 8);
                     ring_copy_in(base, state.rx_write, packet + 8, (unsigned)received);
-                    state.rx_write = (unsigned short)((state.rx_write + received) & 0x07FF);
+                    state.rx_write = (unsigned short)(state.rx_write + received);
                     state.rx_size = (unsigned short)(state.rx_size + received + 8);
                     update_rx_size(socket);
                     set_socket_interrupt(socket, SN_IR_RECV);
@@ -525,7 +527,7 @@ namespace
                 {
                     ring_copy_in(rx_buffer_base(socket), state.rx_write,
                         packet, (unsigned)received);
-                    state.rx_write = (unsigned short)((state.rx_write + received) & 0x07FF);
+                    state.rx_write = (unsigned short)(state.rx_write + received);
                     state.rx_size = (unsigned short)(state.rx_size + received);
                     update_rx_size(socket);
                     set_socket_interrupt(socket, SN_IR_RECV);
