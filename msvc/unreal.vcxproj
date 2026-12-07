@@ -739,6 +739,7 @@
     <ClCompile Include="..\debug.cpp" />
     <ClCompile Include="..\debugger_window.cpp" />
     <ClCompile Include="..\divmmc_rewrite.cpp" />
+    <ClCompile Include="..\spectranet.cpp" />
     <ClCompile Include="..\draw.cpp" />
     <ClCompile Include="..\drawnomc.cpp" />
     <ClCompile Include="..\draw_384.cpp" />
