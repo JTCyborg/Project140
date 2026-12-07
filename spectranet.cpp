@@ -167,6 +167,10 @@ namespace
     static unsigned char g_flash[FLASH_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_w5100_registers[W5100_REGISTER_SIZE];
+    // Host-selected default gateway is kept separately because Spectranet
+    // firmware may write its own (often unconfigured) GAR values during boot.
+    static unsigned char g_host_gateway[4];
+    static bool g_host_gateway_valid = false;
     static unsigned char g_w5100_buffers[4 * PAGE_SIZE];
     static socket_state g_sockets[W5100_SOCKET_COUNT];
 
@@ -330,7 +334,8 @@ namespace
 
     static bool update_host_gateway()
     {
-        memset(g_w5100_registers + 0x0001, 0, 4);
+        memset(g_host_gateway, 0, sizeof(g_host_gateway));
+        g_host_gateway_valid = false;
 
         ULONG buffer_size = 0;
         ULONG result = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS,
@@ -379,8 +384,8 @@ namespace
                     if (!address->sin_addr.s_addr)
                         continue;
 
-                    memcpy(g_w5100_registers + 0x0001,
-                        &address->sin_addr.s_addr, 4);
+                    memcpy(g_host_gateway, &address->sin_addr.s_addr, 4);
+                    g_host_gateway_valid = true;
                     selected_wifi = is_wifi;
                     found = true;
                     break;
@@ -1092,11 +1097,15 @@ namespace
 
         if (offset < W5100_SOCKET_BASE)
         {
-            const unsigned char value = g_w5100_registers[offset];
+            unsigned char value = g_w5100_registers[offset];
             if (offset >= 0x0001 && offset <= 0x0004)
+            {
+                if (g_host_gateway_valid)
+                    value = g_host_gateway[offset - 1];
                 spectranet_debug_printf(
                     "Spectranet: W5100 GAR[%u] read = %02X\\n",
                     offset - 1, value);
+            }
             return value;
         }
 
@@ -1124,6 +1133,17 @@ namespace
 
         if (offset < W5100_SOCKET_BASE)
         {
+            // GAR is host-managed in this network-adapter mode. Ignore the
+            // guest firmware's unconfigured/static gateway writes so reads
+            // continue to expose the active host default gateway.
+            if (offset >= 0x0001 && offset <= 0x0004)
+            {
+                spectranet_debug_printf(
+                    "Spectranet: ignored guest GAR[%u] write %02X (host gateway)\\n",
+                    offset - 1, value);
+                return;
+            }
+
             if (offset == W5100_MR)
             {
                 if (value & 0x80)
