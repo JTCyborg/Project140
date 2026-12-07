@@ -31,7 +31,7 @@ if errorlevel 1 (
     goto :finish
 )
 
-"%SJASMPLUS%" --dirbol --lst=SPECTRANET_TEST.lst --sym=SPECTRANET_TEST.map "%ASM%"
+"%SJASMPLUS%" --dirbol --lst=SPECTRANET_TEST.lst --sym=SPECTRANET_TEST.map "../../tools/z80/SPECTRANET_TEST.asm"
 set "RESULT=%ERRORLEVEL%"
 popd
 
