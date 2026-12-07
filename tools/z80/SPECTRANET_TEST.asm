@@ -24,16 +24,71 @@ EFTEST:
 EFLOOP:
         ld a,(hl)
         or a
-        jr z,HALT
+        jr z,W5100TEST
         out ($EF),a
         inc hl
         jr EFLOOP
+
+; -------------------------------------------------------------------------
+; W5100 register and socket-state smoke test.
+; The W5100 register block is physical page 40h, selected into page A
+; at 1000h. Socket 0 registers begin at offset 0400h.
+; -------------------------------------------------------------------------
+W5100TEST:
+        ld a,$40
+        out ($3B),a             ; page A = W5100 register page
+        ld a,($1022)            ; VERSIONR
+        cp $51
+        jr nz,W5100FAIL
+
+        ; Check a writable common register.
+        ld a,$C0
+        ld ($1001),a            ; GAR[0]
+        ld a,($1001)
+        cp $C0
+        jr nz,W5100FAIL
+
+        ; Open socket 0 in TCP mode and verify INIT status.
+        ld a,$01
+        ld ($1400),a            ; Sn_MR = TCP
+        ld a,$C3
+        ld ($1404),a            ; Sn_PORT = 50000
+        ld a,$50
+        ld ($1405),a
+        ld a,$01
+        ld ($1401),a            ; Sn_CR = OPEN
+        ld a,($1403)            ; Sn_SR
+        cp $13
+        jr nz,W5100FAIL
+
+        ; Close socket 0 and verify CLOSED status.
+        ld a,$10
+        ld ($1401),a            ; Sn_CR = CLOSE
+        ld a,($1403)
+        or a
+        jr nz,W5100FAIL
+
+        ld hl,W5100OK
+        call EFPRINT
+        jr HALT
+
+W5100FAIL:
+        ld hl,W5100ERR
+        call EFPRINT
 
 HALT:
         ei
 STOP:
         halt
         jr STOP
+
+EFPRINT:
+        ld a,(hl)
+        or a
+        ret z
+        inc hl
+        out ($EF),a
+        jr EFPRINT
 
 MSG:
         db 13,10,"PROJECT140 SPECTRANET TEST",13,10
@@ -43,6 +98,11 @@ MSG:
 EFMSG:
         db "PROJECT140 PORT EF TEST",13,10
         db "TR-DOS PROGRAM OUT EF: OK",13,10,0
+
+W5100OK:
+        db "W5100 REGISTERS AND SOCKET OPEN/CLOSE: OK",13,10,0
+W5100ERR:
+        db "W5100 REGISTER TEST: FAIL",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
