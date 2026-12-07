@@ -4,6 +4,8 @@
 
 #include "std.h"
 #include "spectranet.h"
+#include "funcs.h"
+#include <stdarg.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +14,22 @@
 
 namespace
 {
+    // Mirror Spectranet diagnostics to the emulator's port #EF log.
+    // The existing [DEBUG] PortEFMainEnabled switch controls file capture.
+    static void spectranet_debug_printf(const char* format, ...)
+    {
+        char buffer[512];
+        va_list args;
+        va_start(args, format);
+        vsnprintf(buffer, sizeof(buffer), format, args);
+        va_end(args);
+        buffer[sizeof(buffer) - 1] = 0;
+
+        printf("%s", buffer);
+        for (const unsigned char* p = (const unsigned char*)buffer; *p; ++p)
+            out(0x00EF, *p);
+    }
+
     enum
     {
         PAGE_SIZE = 0x1000,
@@ -1160,15 +1178,15 @@ void spectranet_init(const char* ini_path)
     {
         const size_t loaded = fread(g_flash, 1, sizeof(g_flash), image);
         fclose(image);
-        printf("Spectranet: Flash image loaded (%u/%u bytes): %s\n",
+        spectranet_debug_printf("Spectranet: Flash image loaded (%u/%u bytes): %s\n",
             (unsigned)loaded, (unsigned)sizeof(g_flash), g_flash_image_path);
     }
     else
     {
-        printf("Spectranet: Flash image not found: %s (Flash reads as FF)\n",
+        spectranet_debug_printf("Spectranet: Flash image not found: %s (Flash reads as FF)\n",
             g_flash_image_path);
     }
-    printf("Spectranet: Flash model %s\n",
+    spectranet_debug_printf("Spectranet: Flash model %s\n",
         g_flash_chip == FLASH_CHIP_SST_39SF010A ? "SST39SF010A (4 KiB sectors)" :
         "AM29F010 (16 KiB sectors)");
 
@@ -1178,18 +1196,18 @@ void spectranet_init(const char* ini_path)
         const int wsa_result = WSAStartup(MAKEWORD(2, 2), &data);
         if (wsa_result != 0)
         {
-            printf("Spectranet: WSAStartup failed (%d), network card disconnected\n",
+            spectranet_debug_printf("Spectranet: WSAStartup failed (%d), network card disconnected\n",
                 wsa_result);
             g_network_enabled = false;
         }
         else
         {
             g_winsock_started = true;
-            printf("Spectranet: W5100 network card connected (Winsock 2.2)\n");
+            spectranet_debug_printf("Spectranet: W5100 network card connected (Winsock 2.2)\n");
         }
     }
     else
-        printf("Spectranet: W5100 network card disconnected by configuration\n");
+        spectranet_debug_printf("Spectranet: W5100 network card disconnected by configuration\n");
 }
 
 void spectranet_reset()
@@ -1305,15 +1323,15 @@ void spectranet_done()
             if (written == sizeof(g_flash))
             {
                 g_flash_dirty = false;
-                printf("Spectranet: Flash image saved (%u bytes): %s\n",
+                spectranet_debug_printf("Spectranet: Flash image saved (%u bytes): %s\n",
                     (unsigned)written, g_flash_image_path);
             }
             else
-                printf("Spectranet: Flash image save incomplete (%u/%u bytes): %s\n",
+                spectranet_debug_printf("Spectranet: Flash image save incomplete (%u/%u bytes): %s\n",
                     (unsigned)written, (unsigned)sizeof(g_flash), g_flash_image_path);
         }
         else
-            printf("Spectranet: cannot save Flash image: %s\n", g_flash_image_path);
+            spectranet_debug_printf("Spectranet: cannot save Flash image: %s\n", g_flash_image_path);
     }
 
     if (g_socket_handles_initialized && g_winsock_started)
