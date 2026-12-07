@@ -41,18 +41,13 @@ void out(unsigned port, unsigned char val);
 unsigned char in(unsigned port);
 
 void m_nmi(ROM_MODE page);
-void log_port_ef(unsigned char val, unsigned cpu);
-
 static void spectranet_boot_trace(const char* format, ...)
 {
-   char buffer[256];
    va_list args;
    va_start(args, format);
-   vsnprintf(buffer, sizeof(buffer), format, args);
+   vprintf(format, args);
    va_end(args);
-   buffer[sizeof(buffer) - 1] = 0;
-   for (const unsigned char* p = (const unsigned char*)buffer; *p; ++p)
-      log_port_ef(*p, 0);
+   fflush(stdout);
 }
 
 Z80INLINE unsigned char m1_cycle(Z80 *cpu)
