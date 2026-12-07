@@ -979,6 +979,14 @@ namespace
                     sizeof(packet) - 8, 0, (sockaddr*)&from, &from_length);
                 if (received >= 0 && state.rx_size + (unsigned)received + 8 <= W5100_SOCKET_BUFFER_SIZE)
                 {
+                    spectranet_debug_printf(
+                        "Spectranet: W5100 S%u UDP RX %d bytes from %u.%u.%u.%u:%u\\n",
+                        socket, received,
+                        ((unsigned char*)&from.sin_addr.s_addr)[0],
+                        ((unsigned char*)&from.sin_addr.s_addr)[1],
+                        ((unsigned char*)&from.sin_addr.s_addr)[2],
+                        ((unsigned char*)&from.sin_addr.s_addr)[3],
+                        (unsigned)ntohs(from.sin_port));
                     unsigned char header[8];
                     memcpy(header, &from.sin_addr.s_addr, 4);
                     write_be16(header + 4, ntohs(from.sin_port));
@@ -991,6 +999,14 @@ namespace
                     state.rx_size = (unsigned short)(state.rx_size + received + 8);
                     update_rx_size(socket);
                     set_socket_interrupt(socket, SN_IR_RECV);
+                }
+                else if (received == SOCKET_ERROR)
+                {
+                    const int error = WSAGetLastError();
+                    if (error != WSAEWOULDBLOCK)
+                        spectranet_debug_printf(
+                            "Spectranet: W5100 S%u UDP recvfrom failed (WSA %d)\\n",
+                            socket, error);
                 }
             }
             else if (state.rx_size < W5100_SOCKET_BUFFER_SIZE)
@@ -1054,6 +1070,14 @@ namespace
                     state.send_remaining, 0, (sockaddr*)&remote, sizeof(remote));
                 if (sent == state.send_remaining)
                 {
+                    spectranet_debug_printf(
+                        "Spectranet: W5100 S%u UDP TX %d bytes to %u.%u.%u.%u:%u\\n",
+                        socket, sent,
+                        ((unsigned char*)&remote.sin_addr.s_addr)[0],
+                        ((unsigned char*)&remote.sin_addr.s_addr)[1],
+                        ((unsigned char*)&remote.sin_addr.s_addr)[2],
+                        ((unsigned char*)&remote.sin_addr.s_addr)[3],
+                        (unsigned)ntohs(remote.sin_port));
                     write_be16(sn + SN_TX_RD0, (unsigned short)(rd + sent));
                     state.send_remaining = 0;
                     state.send_pending = false;
@@ -1061,6 +1085,10 @@ namespace
                 }
                 else if (sent == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK)
                 {
+                    const int error = WSAGetLastError();
+                    spectranet_debug_printf(
+                        "Spectranet: W5100 S%u UDP sendto failed (WSA %d)\\n",
+                        socket, error);
                     state.send_pending = false;
                     set_socket_interrupt(socket, SN_IR_TIMEOUT);
                 }
