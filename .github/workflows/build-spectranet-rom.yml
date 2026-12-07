@@ -1,5 +1,7 @@
 name: Build Spectranet Flash ROM
 
+run-name: Spectranet R1002.1 ROM — ${{ github.ref_name }} @ ${{ github.sha }}
+
 on:
   push:
     branches:
@@ -18,6 +20,7 @@ jobs:
   build-rom:
     name: Build original Spectranet R1002.1 ROM
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out Project140
         uses: actions/checkout@v4
@@ -34,6 +37,12 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential make perl python3 binutils-z80 ca-certificates
+          echo "Installed Z80 binutils:"
+          dpkg-query -W -f='${Version}\n' binutils-z80
+          for tool in z80-unknown-coff-as z80-unknown-coff-ld z80-unknown-coff-ar z80-unknown-coff-ranlib; do
+            command -v "$tool"
+            "$tool" --version | head -n 1
+          done
 
       - name: Build 128 KiB Spectranet Flash image
         run: bash tools/build_spectranet_rom.sh
