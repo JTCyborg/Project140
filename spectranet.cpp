@@ -355,6 +355,8 @@ namespace
             write_be16(sn + SN_TX_FSR0, W5100_SOCKET_BUFFER_SIZE);
         }
 
+        // W5100 VERSIONR is a read-only register and identifies the chip.
+        g_w5100_registers[0x0022] = 0x51;
         g_w5100_registers[W5100_RTR0] = 0x07;
         g_w5100_registers[W5100_RTR0 + 1] = 0xD0;
         g_w5100_registers[W5100_RCR] = 0x08;
@@ -893,6 +895,10 @@ namespace
                 return;
             }
 
+            // VERSIONR is read-only on the W5100.
+            if (offset == 0x0022)
+                return;
+
             if (offset == W5100_IR)
             {
                 // Global non-socket causes are write-one-to-clear. Socket
@@ -1390,8 +1396,10 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
     if (!g_enabled)
         return false;
 
-    port &= 0xFFFF;
-    if (port == 0x033B)
+    // CPLD decodes A0-A7 and A8-A9. The upper address byte on Z80 IN (n)
+    // is the previous accumulator value and must not affect register select.
+    port &= 0xF8FF;
+    if (port == 0x003B)
     {
         value = g_control;
         return true;
@@ -1413,7 +1421,8 @@ bool spectranet_port_write(unsigned port, unsigned char value)
     if (!g_enabled)
         return false;
 
-    port &= 0xFFFF;
+    // Ignore A15-A11 and A10; preserve A8-A9 register selection and A0-A7.
+    port &= 0x03FF;
     switch (port)
     {
     case 0x003B:
