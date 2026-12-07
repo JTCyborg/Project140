@@ -3,6 +3,10 @@
 Current version: 0.39.0
 
 
+## Spectranet test TR-DOS image
+
+Run `tools\\z80\\build_spectranet_test_trd.bat` to assemble the starter Z80 test program with the repository copy of `tools\\sjasmplus.exe`. It creates `build\\spectranet-test\\SpectranetTest.TRD` with a `boot.B` autostart BASIC loader and the `SPNETTST.C` program. The loader starts the program at 8000h. The generated listing and symbol map are saved alongside the TRD image.
+
 ## Spectranet development
 
 The Spectranet device is disabled by default in `x32/emul.ini`. Set `Enabled=1` in its `[SPECTRANET]` section to enable the board:
