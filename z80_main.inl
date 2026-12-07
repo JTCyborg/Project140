@@ -5,6 +5,7 @@
 #endif
 
 #include "divmmc.h"
+#include "spectranet.h"
 #include <stdio.h>
 
 // Source of the most recent xm() read; consumed immediately after opcode fetch.
@@ -48,6 +49,8 @@ u8 xm(unsigned addr)
    addr &= 0xFFFF;
    unsigned char overlay_value;
    divmmc_last_fetch_source = 0;
+   if (spectranet_mem_read(addr, overlay_value))
+       return overlay_value;
    if (isa_vga_adapter_mem_read(addr, overlay_value)) {
        divmmc_last_fetch_source = 2;
        return overlay_value;
