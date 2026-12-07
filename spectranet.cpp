@@ -352,6 +352,7 @@ namespace
         }
 
         bool found = false;
+        bool selected_wifi = false;
         // Prefer an active Wi-Fi interface; fall back to another active
         // interface with an IPv4 default gateway.
         for (unsigned pass = 0; pass < 2 && !found; ++pass)
@@ -380,6 +381,7 @@ namespace
 
                     memcpy(g_w5100_registers + 0x0001,
                         &address->sin_addr.s_addr, 4);
+                    selected_wifi = is_wifi;
                     found = true;
                     break;
                 }
@@ -391,9 +393,9 @@ namespace
         {
             const unsigned char* ip = g_w5100_registers + 0x0001;
             spectranet_debug_printf(
-                "Spectranet: host default gateway %u.%u.%u.%u%s\n",
+                "Spectranet: host default gateway %u.%u.%u.%u (%s)\n",
                 ip[0], ip[1], ip[2], ip[3],
-                " (preferred active Wi-Fi)");
+                selected_wifi ? "active Wi-Fi" : "fallback interface");
         }
         else
             spectranet_debug_printf(
