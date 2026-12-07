@@ -244,7 +244,55 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
    divmmc_m1_pre_fetch(fetch_address);
    cpu->r_low++;
    cpu->t += 4;
+
+   // Spectranet CPLD traps are part of the real CPU M1 cycle. This is the
+   // opcode-fetch path used by step(); the similarly named TMainZ80 wrapper
+   // in vars.cpp is not the path used by this interpreter loop.
+   static bool spectranet_pageout_trace_active = false;
+   static unsigned spectranet_pageout_trace_count = 0;
+   static unsigned spectranet_boot_trace_count = 0;
+   if (cpu->GetIdx() == 0)
+   {
+      if (!cpu->nmi_in_progress && spectranet_m1_trap(fetch_address))
+      {
+         cpu->nmi_in_progress = true;
+         ::m_nmi(RM_NOCHANGE);
+      }
+      // PAGEOUT removes the Spectranet overlay before the opcode at 007C
+      // is fetched. Rebuild the emulator bank map in this same M1 cycle.
+      if (spectranet_take_pageout())
+      {
+         set_banks();
+         spectranet_pageout_trace_active = true;
+         spectranet_pageout_trace_count = 0;
+         printf("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\r\n",
+            cpu->pc & 0xFFFF, cpu->sp & 0xFFFF,
+            (unsigned long)(bankr[0] - memory), (unsigned long)comp.flags);
+         fflush(stdout);
+      }
+   }
+
+   const unsigned trace_pc = cpu->pc & 0xFFFF;
    unsigned char opcode = xm(cpu->pc++);
+   if (cpu->GetIdx() == 0 && spectranet_is_enabled() &&
+       spectranet_boot_trace_count < 512)
+   {
+      printf("[SPECTRANET] BOOT #%03u PC=%04X OP=%02X NEXT=%04X SP=%04X BANK0=%08lX FLAGS=%08lX NMI=%u\r\n",
+         ++spectranet_boot_trace_count, trace_pc, opcode, cpu->pc & 0xFFFF,
+         cpu->sp & 0xFFFF, (unsigned long)(bankr[0] - memory),
+         (unsigned long)comp.flags, cpu->nmi_in_progress ? 1U : 0U);
+      fflush(stdout);
+   }
+   if (cpu->GetIdx() == 0 && spectranet_pageout_trace_active)
+   {
+      printf("[SPECTRANET] M1 #%02u PC=%04X OP=%02X NEXT=%04X BANK0=%08lX\r\n",
+         ++spectranet_pageout_trace_count, trace_pc, opcode, cpu->pc & 0xFFFF,
+         (unsigned long)(bankr[0] - memory));
+      fflush(stdout);
+      if (spectranet_pageout_trace_count >= 64)
+         spectranet_pageout_trace_active = false;
+   }
+
    // Preserve and report the actual M1 opcode-fetch bus transaction.
    if ((fetch_address >= 0x3D80 && fetch_address <= 0x3D90) ||
        fetch_address == 0x0010) {
