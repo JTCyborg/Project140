@@ -1,0 +1,49 @@
+@echo off
+setlocal EnableExtensions
+title Project140 - Emulator
+
+set "ROOT=%~dp0"
+for %%I in ("%ROOT%.") do set "ROOT=%%~fI"
+set "EMU_DIR=%ROOT%\x32"
+set "EMU=%EMU_DIR%\emul.exe"
+set "BUILD_INFO=%EMU_DIR%\build-info.txt"
+set "LOG=%ROOT%\project140_console.txt"
+set "P140_ROOT=%ROOT%"
+set "P140_EMU=%EMU%"
+set "P140_BUILD_INFO=%BUILD_INFO%"
+
+if not exist "%EMU%" (
+    echo [ERROR] Emulator not found: "%EMU%"
+    echo Run Build-Project140-Debug.bat first.
+    pause
+    exit /b 1
+)
+if not exist "%BUILD_INFO%" (
+    echo [ERROR] Build manifest not found: "%BUILD_INFO%"
+    echo Run Build-Project140-Debug.bat first.
+    pause
+    exit /b 1
+)
+
+echo Verifying emulator and active build inputs against the manifest...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
+ "$ErrorActionPreference='Stop'; $d=@{}; foreach($line in Get-Content -LiteralPath $env:P140_BUILD_INFO){if($line -match '^([^=]+)=(.*)$'){$d[$matches[1]]=$matches[2]}}; if(-not $d.ContainsKey('EXE_SHA256')){throw 'Manifest has no EXE_SHA256'}; if((Get-FileHash -Algorithm SHA256 -LiteralPath $env:P140_EMU).Hash -ne $d['EXE_SHA256']){throw 'emul.exe differs from the last successful build'}; $r=$env:P140_ROOT; foreach($f in @('Makefile','c32-rebuild-debug.cmd','memory.cpp','io.cpp','divmmc_rewrite.cpp')){$k='SOURCE_'+$f.Replace('/','_').Replace('.','_').ToUpper()+'_SHA256'; if($d.ContainsKey($k)){$p=Join-Path $r $f; if(-not (Test-Path -LiteralPath $p)){throw ('Build input missing: '+$f)}; if((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne $d[$k]){throw ($f+' differs from the last successful build')}}}; Write-Host '[OK] Executable and recorded build inputs match.'"
+if errorlevel 1 (
+    echo [ERROR] Build verification failed.
+    echo Rebuild before running. The emulator will not be started.
+    pause
+    exit /b 1
+)
+
+echo.
+echo Starting Project140...
+echo Console output: "%LOG%"
+echo.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
+  "& { Set-Location -LiteralPath '%EMU_DIR%'; & '.\emul.exe' 2>&1 | Tee-Object -FilePath '%LOG%' }"
+set "RUN_RC=%ERRORLEVEL%"
+echo.
+echo Emulator closed with exit code %RUN_RC%.
+echo Log saved to: "%LOG%"
+pause
+exit /b %RUN_RC%
