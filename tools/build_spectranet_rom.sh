@@ -9,14 +9,14 @@ OUTPUT_FILE="$OUTPUT_DIR/spectranet.rom"
 
 if [[ ! -f "$SOURCE_DIR/rom/Makefile" || ! -f "$SOURCE_DIR/installer/baseinst.asm" ]]; then
     echo "ERROR: original Spectranet source submodule is missing." >&2
-    echo "Run Build-Spectranet-ROM.bat from the Project140 root." >&2
+    echo "Initialize it with: git submodule update --init --recursive -- tools/spectranet-src" >&2
     exit 1
 fi
 
 for tool in make perl python3 z80-unknown-coff-as z80-unknown-coff-ld z80-unknown-coff-ar z80-unknown-coff-ranlib; do
     if ! command -v "$tool" >/dev/null 2>&1; then
-        echo "ERROR: required tool not found: $tool" >&2
-        echo "Install in WSL Ubuntu: sudo apt install build-essential make perl python3 binutils-z80" >&2
+        echo "ERROR: required build tool not found: $tool" >&2
+        echo "The original firmware requires GNU Z80 COFF binutils and a POSIX-like shell." >&2
         exit 1
     fi
 done
@@ -25,7 +25,10 @@ echo "[1/3] Cleaning original Spectranet build outputs..."
 make -C "$SOURCE_DIR" clean
 
 echo "[2/3] Building original Spectranet firmware and installer..."
-make -C "$SOURCE_DIR" -j2
+# Keep the upstream make invocation serial: its generated symbol includes are
+# consumed by later ROM pages and the original makefiles were not designed
+# around aggressive parallel builds.
+make -C "$SOURCE_DIR"
 
 echo "[3/3] Packing the four firmware pages into a 128 KiB Flash image..."
 python3 - "$SOURCE_DIR" "$OUTPUT_FILE" <<'PY'
