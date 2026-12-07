@@ -33,22 +33,25 @@ ProgramEnd:
         ASSERT ProgramEnd <= $B000
 
 ; -------------------------------------------------------------------------
-; TR-DOS BASIC autostart loader (BOOT.B).
-; Starts TR-DOS, loads the test binary to 8000h and executes it.
 ; -------------------------------------------------------------------------
-        ORG $B000
+; TR-DOS BASIC autostart loader.
+; Copied from the working Project138 loader:
+;   - BASIC program is assembled at 6000h (not B000h)
+;   - first line is CLEAR 32767 only
+;   - lines 20 and 30 use the same tokenized numeric format
+; -------------------------------------------------------------------------
+        ORG     $6000
 CLEAR       EQU $FD
 LOAD        EQU $EF
 CODE        EQU $AF
 REM         EQU $EA
 RANDOMIZE   EQU $F9
 USR         EQU $C0
-OUT_CMD     EQU $DF
 
 basic_loader:
         DB      0,10
         DW      l10_len
-l10:    DB      OUT_CMD, "239", $0E, $00, $00, $EF, $00, $00, ",", "1", $0E, $00, $00, $01, $00, $00, ":", CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+l10:    DB      CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
 l10_len EQU     $-l10
 
         DB      0,20
