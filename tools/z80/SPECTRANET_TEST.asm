@@ -36,7 +36,8 @@ EFLOOP:
 ; -------------------------------------------------------------------------
 W5100TEST:
         ld a,$40
-        out ($3B),a             ; page A = W5100 register page
+        ld bc,$003B
+        out (c),a               ; page A = W5100 register page
         ld a,($1022)            ; VERSIONR
         cp $51
         jr nz,W5100FAIL
