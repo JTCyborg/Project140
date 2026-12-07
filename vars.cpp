@@ -70,7 +70,7 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
            set_banks();
            spectranet_pageout_trace_active = true;
            spectranet_pageout_trace_count = 0;
-           spectranet_boot_trace("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\\r\\n",
+           spectranet_boot_trace("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\r\n",
                cpu->pc & 0xFFFF, cpu->sp & 0xFFFF,
                (unsigned long)(bankr[0] - memory), (unsigned long)comp.flags);
        }
@@ -79,7 +79,7 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
    unsigned char opcode = cpu->MemIf->xm(cpu->pc++);
    if (cpu->GetIdx() == 0 && spectranet_pageout_trace_active)
    {
-       spectranet_boot_trace("[SPECTRANET] M1 #%02u PC=%04X OP=%02X NEXT=%04X BANK0=%08lX\\r\\n",
+       spectranet_boot_trace("[SPECTRANET] M1 #%02u PC=%04X OP=%02X NEXT=%04X BANK0=%08lX\r\n",
            ++spectranet_pageout_trace_count, trace_pc, opcode, cpu->pc & 0xFFFF,
            (unsigned long)(bankr[0] - memory));
        if (spectranet_pageout_trace_count >= 64)
