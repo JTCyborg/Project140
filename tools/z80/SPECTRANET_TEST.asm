@@ -87,6 +87,111 @@ START:
         ld hl,MSG_OPEN
         call EFPRINT
 
+        ; Connect socket 0 to the local Windows TCP test server.
+        ; Local endpoint: 127.0.0.1:50001, source port remains 50000.
+        ld a,$7F
+        ld ($140C),a
+        xor a
+        ld ($140D),a
+        ld ($140E),a
+        ld a,$01
+        ld ($140F),a
+        ld a,$C3
+        ld ($1410),a
+        ld a,$51
+        ld ($1411),a
+        ld a,$04
+        ld ($1401),a            ; Sn_CR = CONNECT
+
+        ld b,100
+WAIT_CONNECT:
+        ld a,($1403)
+        cp $17
+        jp z,CONNECTED
+        ld a,($1402)
+        and $08                ; Sn_IR_TIMEOUT
+        jp nz,FAIL_CONNECT
+        call WAIT_TICK
+        djnz WAIT_CONNECT
+        jp FAIL_CONNECT
+
+CONNECTED:
+        ; Page B = 44h exposes socket 0 TX buffer at 2000h.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld a,'P'
+        ld ($2000),a
+        ld a,'I'
+        ld ($2001),a
+        ld a,'N'
+        ld ($2002),a
+        ld a,'G'
+        ld ($2003),a
+        xor a
+        ld ($1424),a            ; Sn_TX_WR = 0004h
+        ld a,$04
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; Sn_CR = SEND
+
+        ld b,100
+WAIT_SEND:
+        ld a,($1402)
+        and $10                ; Sn_IR_SEND_OK
+        jp nz,SEND_COMPLETE
+        ld a,($1402)
+        and $08                ; Sn_IR_TIMEOUT
+        jp nz,FAIL_SEND
+        call WAIT_TICK
+        djnz WAIT_SEND
+        jp FAIL_SEND
+
+SEND_COMPLETE:
+        ld hl,MSG_TCP_SEND
+        call EFPRINT
+
+        ; Wait for four response bytes from the host server.
+        ld b,100
+WAIT_RESPONSE:
+        ld a,($1426)            ; Sn_RX_RSR high byte
+        or a
+        jp nz,RESPONSE_READY
+        ld a,($1427)            ; Sn_RX_RSR low byte
+        cp 4
+        jp nc,RESPONSE_READY
+        call WAIT_TICK
+        djnz WAIT_RESPONSE
+        jp FAIL_RESPONSE
+
+RESPONSE_READY:
+        ; Page B = 46h exposes socket 0 RX buffer at 2000h.
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'P'
+        jp nz,FAIL_DATA
+        ld a,($2001)
+        cp 'O'
+        jp nz,FAIL_DATA
+        ld a,($2002)
+        cp 'N'
+        jp nz,FAIL_DATA
+        ld a,($2003)
+        cp 'G'
+        jp nz,FAIL_DATA
+        ld hl,MSG_TCP_RECV
+        call EFPRINT
+
+        ; Commit consumption of the four received bytes.
+        xor a
+        ld ($1428),a            ; Sn_RX_RD = 0004h
+        ld a,$04
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; Sn_CR = RECV
+
         ; Close socket 0 and verify CLOSED status.
         ld a,$10
         ld ($1401),a            ; Sn_CR = CLOSE
@@ -117,6 +222,24 @@ FAIL_OPEN:
         jr REPORT_FAIL
 FAIL_CLOSE:
         ld hl,ERR_CLOSE
+        jp REPORT_FAIL
+FAIL_CONNECT:
+        ld hl,ERR_CONNECT
+        jp NETWORK_FAIL
+FAIL_SEND:
+        ld hl,ERR_SEND
+        jp NETWORK_FAIL
+FAIL_RESPONSE:
+        ld hl,ERR_RESPONSE
+        jp NETWORK_FAIL
+FAIL_DATA:
+        ld hl,ERR_DATA
+NETWORK_FAIL:
+        push hl
+        ld a,$10
+        ld ($1401),a            ; Close socket before reporting the failure.
+        pop hl
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -129,6 +252,17 @@ HALT:
 STOP:
         halt
         jr STOP
+
+; Delay long enough for the emulator's once-per-frame W5100 service.
+; Interrupts remain disabled because the Spectranet overlay is active.
+WAIT_TICK:
+        ld de,5000
+WAIT_TICK_LOOP:
+        dec de
+        ld a,d
+        or e
+        jr nz,WAIT_TICK_LOOP
+        ret
 
 ; Port #EF output. A zero-terminated string is sent byte by byte.
 EFPRINT:
@@ -151,6 +285,10 @@ MSG_COMMON:
         db "W5100 COMMON REGISTER R/W: OK",13,10,0
 MSG_OPEN:
         db "W5100 TCP SOCKET OPEN / INIT: OK",13,10,0
+MSG_TCP_SEND:
+        db "W5100 TCP SEND PING: OK",13,10,0
+MSG_TCP_RECV:
+        db "W5100 TCP RECEIVE PONG: OK",13,10,0
 MSG_CLOSE:
         db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_OK:
@@ -168,6 +306,14 @@ ERR_OPEN:
         db "FAIL: TCP SOCKET OPEN / INIT",13,10,0
 ERR_CLOSE:
         db "FAIL: TCP SOCKET CLOSE / CLOSED",13,10,0
+ERR_CONNECT:
+        db "FAIL: TCP CONNECT TO 127.0.0.1:50001",13,10,0
+ERR_SEND:
+        db "FAIL: TCP SEND PING",13,10,0
+ERR_RESPONSE:
+        db "FAIL: TCP RESPONSE TIMEOUT",13,10,0
+ERR_DATA:
+        db "FAIL: TCP RESPONSE IS NOT PONG",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
