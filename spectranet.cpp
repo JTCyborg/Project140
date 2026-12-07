@@ -671,7 +671,11 @@ namespace
             return;
         }
 
-        if (reg == SN_SR || reg == SN_RX_RSR0 || reg == SN_RX_RSR0 + 1)
+        if (reg == SN_SR ||
+            reg == SN_TX_FSR0 || reg == SN_TX_FSR0 + 1 ||
+            reg == SN_TX_RD0 || reg == SN_TX_RD0 + 1 ||
+            reg == SN_RX_RSR0 || reg == SN_RX_RSR0 + 1 ||
+            reg == SN_RX_WR0 || reg == SN_RX_WR0 + 1)
             return;
 
         sn[reg] = value;
