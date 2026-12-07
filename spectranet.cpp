@@ -95,6 +95,7 @@ namespace
         unsigned short rx_committed;
         bool keepalive_pending;
         DWORD keepalive_started;
+        DWORD keepalive_wait_ms;
     };
 
     static bool g_enabled = false;
@@ -160,6 +161,7 @@ namespace
             g_sockets[i].rx_committed = 0;
             g_sockets[i].keepalive_pending = false;
             g_sockets[i].keepalive_started = 0;
+            g_sockets[i].keepalive_wait_ms = 0;
         }
         g_socket_handles_initialized = true;
     }
@@ -181,6 +183,7 @@ namespace
         state.disconnect_started = 0;
         state.keepalive_pending = false;
         state.keepalive_started = 0;
+        state.keepalive_wait_ms = 0;
     }
 
     static unsigned char* socket_registers(unsigned socket)
@@ -324,6 +327,7 @@ namespace
             state.rx_committed = 0;
             state.keepalive_pending = false;
             state.keepalive_started = 0;
+            state.keepalive_wait_ms = 0;
 
             unsigned char* sn = socket_registers(i);
             sn[SN_SR] = SN_SR_CLOSED;
@@ -351,6 +355,15 @@ namespace
             read_be16(g_w5100_registers + W5100_RTR0);
         const ULONG interval_ms = (ULONG)(((unsigned)retry_time + 9) / 10 > 0 ?
             ((unsigned)retry_time + 9) / 10 : 1);
+        DWORD retry_count = 10; // Windows default when TCP_KEEPCNT is unavailable.
+#ifdef TCP_KEEPCNT
+        const DWORD requested_retry_count =
+            (DWORD)g_w5100_registers[W5100_RCR] + 1;
+        if (setsockopt(state.handle, IPPROTO_TCP, TCP_KEEPCNT,
+            (const char*)&requested_retry_count,
+            sizeof(requested_retry_count)) == 0)
+            retry_count = requested_retry_count;
+#endif
         tcp_keepalive settings;
         settings.onoff = 1;
         settings.keepalivetime = 1;
@@ -366,14 +379,11 @@ namespace
             return false;
         }
 
-#ifdef TCP_KEEPCNT
-        const int retry_count = (int)g_w5100_registers[W5100_RCR] + 1;
-        setsockopt(state.handle, IPPROTO_TCP, TCP_KEEPCNT,
-            (const char*)&retry_count, sizeof(retry_count));
-#endif
-
         state.keepalive_pending = true;
         state.keepalive_started = GetTickCount();
+        // Wait for the configured probe train plus one interval for Winsock
+        // to publish a terminal socket error. Windows may fall back to 10 probes.
+        state.keepalive_wait_ms = 1 + interval_ms * (retry_count + 1);
         return true;
     }
 
@@ -644,7 +654,7 @@ namespace
         if (state.keepalive_pending)
         {
             const DWORD elapsed = (DWORD)(GetTickCount() - state.keepalive_started);
-            if ((unsigned long)elapsed >= w5100_retry_timeout_ms())
+            if (elapsed >= state.keepalive_wait_ms)
             {
                 int socket_error = 0;
                 int error_length = sizeof(socket_error);
@@ -659,6 +669,7 @@ namespace
                     (peek_result == SOCKET_ERROR && peek_error != WSAEWOULDBLOCK);
 
                 state.keepalive_pending = false;
+                state.keepalive_wait_ms = 0;
                 BOOL disabled = FALSE;
                 setsockopt(state.handle, SOL_SOCKET, SO_KEEPALIVE,
                     (const char*)&disabled, sizeof(disabled));
