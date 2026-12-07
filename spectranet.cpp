@@ -980,7 +980,7 @@ namespace
                 if (received >= 0 && state.rx_size + (unsigned)received + 8 <= W5100_SOCKET_BUFFER_SIZE)
                 {
                     spectranet_debug_printf(
-                        "Spectranet: W5100 S%u UDP RX %d bytes from %u.%u.%u.%u:%u\\n",
+                        "Spectranet: W5100 S%u UDP RX %d bytes from %u.%u.%u.%u:%u\n",
                         socket, received,
                         ((unsigned char*)&from.sin_addr.s_addr)[0],
                         ((unsigned char*)&from.sin_addr.s_addr)[1],
@@ -1005,7 +1005,7 @@ namespace
                     const int error = WSAGetLastError();
                     if (error != WSAEWOULDBLOCK)
                         spectranet_debug_printf(
-                            "Spectranet: W5100 S%u UDP recvfrom failed (WSA %d)\\n",
+                            "Spectranet: W5100 S%u UDP recvfrom failed (WSA %d)\n",
                             socket, error);
                 }
             }
@@ -1071,7 +1071,7 @@ namespace
                 if (sent == state.send_remaining)
                 {
                     spectranet_debug_printf(
-                        "Spectranet: W5100 S%u UDP TX %d bytes to %u.%u.%u.%u:%u\\n",
+                        "Spectranet: W5100 S%u UDP TX %d bytes to %u.%u.%u.%u:%u\n",
                         socket, sent,
                         ((unsigned char*)&remote.sin_addr.s_addr)[0],
                         ((unsigned char*)&remote.sin_addr.s_addr)[1],
@@ -1087,7 +1087,7 @@ namespace
                 {
                     const int error = WSAGetLastError();
                     spectranet_debug_printf(
-                        "Spectranet: W5100 S%u UDP sendto failed (WSA %d)\\n",
+                        "Spectranet: W5100 S%u UDP sendto failed (WSA %d)\n",
                         socket, error);
                     state.send_pending = false;
                     set_socket_interrupt(socket, SN_IR_TIMEOUT);
@@ -1131,7 +1131,7 @@ namespace
                 if (g_host_gateway_valid)
                     value = g_host_gateway[offset - 1];
                 spectranet_debug_printf(
-                    "Spectranet: W5100 GAR[%u] read = %02X\\n",
+                    "Spectranet: W5100 GAR[%u] read = %02X\n",
                     offset - 1, value);
             }
             return value;
@@ -1167,7 +1167,7 @@ namespace
             if (offset >= 0x0001 && offset <= 0x0004)
             {
                 spectranet_debug_printf(
-                    "Spectranet: ignored guest GAR[%u] write %02X (host gateway)\\n",
+                    "Spectranet: ignored guest GAR[%u] write %02X (host gateway)\n",
                     offset - 1, value);
                 return;
             }
