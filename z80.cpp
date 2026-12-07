@@ -2,6 +2,7 @@
 
 #include "emul.h"
 #include "vars.h"
+#include "spectranet.h"
 #include "draw.h"
 #include "memory.h"
 #include "tape.h"
