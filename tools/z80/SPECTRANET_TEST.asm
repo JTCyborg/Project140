@@ -254,9 +254,9 @@ ICMP_REPLY_READY:
         ; reception of a DNS response; no host-side DNS test server is used.
         ld a,$02
         ld ($1400),a            ; Sn_MR = UDP
-        xor a
-        ld ($1404),a            ; Sn_PORT = C000h
         ld a,$C0
+        ld ($1404),a            ; Sn_PORT = C000h
+        xor a
         ld ($1405),a
         ld a,1
         ld ($140C),a            ; Sn_DIPR = 1.1.1.1
@@ -350,6 +350,9 @@ DNS_REPLY_READY:
         ld a,($200A)
         and $80
         jp z,FAIL_DNS_DATA
+        ld a,($200B)
+        and $0F                 ; RCODE must be NOERROR
+        jp nz,FAIL_DNS_DATA
         ld a,($200E)
         ld b,a
         ld a,($200F)
