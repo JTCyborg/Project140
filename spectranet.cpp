@@ -46,6 +46,7 @@ namespace
         SN_TX_WR0 = 0x24,
         SN_RX_RSR0 = 0x26,
         SN_RX_RD0 = 0x28,
+        SN_RX_WR0 = 0x2A,
 
         SN_CR_OPEN = 0x01,
         SN_CR_LISTEN = 0x02,
@@ -275,6 +276,7 @@ namespace
     {
         unsigned char* sn = socket_registers(socket);
         write_be16(sn + SN_RX_RSR0, g_sockets[socket].rx_size);
+        write_be16(sn + SN_RX_WR0, g_sockets[socket].rx_write);
     }
 
     static void update_tx_free(unsigned socket)
@@ -723,10 +725,9 @@ namespace
         if (socket >= W5100_SOCKET_COUNT || reg >= W5100_SOCKET_REG_SIZE)
             return 0x00;
 
-        // W5100 reserves 0x17-0x1F, 0x2A-0x2B and 0x2E-0x2F
-        // in each socket block. In particular, 0x2A is not Sn_RX_WR.
+        // W5100 reserves 0x17-0x1F and 0x2E-0x2F.
+        // 0x2A-0x2B is the read-only Sn_RX_WR pointer.
         if ((reg >= 0x17 && reg <= 0x1F) ||
-            (reg >= 0x2A && reg <= 0x2B) ||
             (reg >= 0x2E && reg <= 0x2F))
             return 0x00;
 
@@ -800,8 +801,8 @@ namespace
         }
 
         if ((reg >= 0x17 && reg <= 0x1F) ||
-            (reg >= 0x2A && reg <= 0x2B) ||
             (reg >= 0x2E && reg <= 0x2F) ||
+            (reg >= SN_RX_WR0 && reg <= SN_RX_WR0 + 1) ||
             reg == SN_SR ||
             reg == SN_TX_FSR0 || reg == SN_TX_FSR0 + 1 ||
             reg == SN_TX_RD0 || reg == SN_TX_RD0 + 1 ||
