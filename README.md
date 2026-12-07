@@ -13,4 +13,4 @@ Enabled=1
 FlashImage=spectranet.rom
 ```
 
-Place the raw 128 KiB Spectranet Flash dump at `x32/spectranet.rom` (or set another path in `FlashImage`). The emulator maps the fixed boot Flash page, the two 4 KiB CPLD paging windows, fixed SRAM, and the W5100 physical memory windows. The W5100 TCP/UDP socket engine and Flash programming commands are still under development; this is not yet a working network connection.
+Place the raw 128 KiB Spectranet Flash dump at `x32/spectranet.rom` (or set another path in `FlashImage`). The emulator maps the fixed boot Flash page, the two 4 KiB CPLD paging windows, fixed SRAM, and the W5100 physical memory windows. The CPLD execution/NMI trap behavior, W5100 TCP/UDP socket engine, and Flash programming commands are still under development; this is not yet a working network connection.
