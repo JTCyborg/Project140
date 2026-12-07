@@ -34,8 +34,8 @@ Z80OPCODE op_02(Z80 *cpu) { // ld (bc),a | M:2 T:7 (4, 3)
 }
 //#endif
 //#ifdef Z80_COMMON
-Z80OPCODE op_03(Z80 *cpu) { // inc bc
-   cpu->bc++;
+Z80OPCODE op_03(Z80 *cpu) { // inc bc (16-bit register pair)
+   cpu->bc16++;
    cpu->t += 2;
 }
 Z80OPCODE op_04(Z80 *cpu) { // inc b
@@ -79,8 +79,8 @@ Z80OPCODE op_0A(Z80 *cpu) { // ld a,(bc)
 }
 //#endif
 //#ifdef Z80_COMMON
-Z80OPCODE op_0B(Z80 *cpu) { // dec bc
-   cpu->bc--;
+Z80OPCODE op_0B(Z80 *cpu) { // dec bc (16-bit register pair)
+   cpu->bc16--;
    cpu->t += 2;
 }
 Z80OPCODE op_0C(Z80 *cpu) { // inc c
