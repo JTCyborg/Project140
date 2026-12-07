@@ -38,11 +38,26 @@ void out(unsigned port, unsigned char val);
 unsigned char in(unsigned port);
 
 void m_nmi(ROM_MODE page);
+void log_port_ef(unsigned char val, unsigned cpu);
+
+static void spectranet_boot_trace(const char* format, ...)
+{
+   char buffer[256];
+   va_list args;
+   va_start(args, format);
+   vsnprintf(buffer, sizeof(buffer), format, args);
+   va_end(args);
+   buffer[sizeof(buffer) - 1] = 0;
+   for (const unsigned char* p = (const unsigned char*)buffer; *p; ++p)
+      log_port_ef(*p, 0);
+}
 
 Z80INLINE unsigned char m1_cycle(Z80 *cpu)
 {
    divmmc_m1_pre_fetch(cpu->pc);
    cpu->r_low++; cpu->t += 4;
+   static bool spectranet_pageout_trace_active = false;
+   static unsigned spectranet_pageout_trace_count = 0;
    if (cpu->GetIdx() == 0)
    {
        if (!cpu->nmi_in_progress && spectranet_m1_trap(cpu->pc))
@@ -53,9 +68,25 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
        // PAGEOUT changes the CPLD overlay immediately. Rebuild the emulator's
        // ROM/RAM bank map before fetching the opcode at 007C from Spectrum ROM.
        if (spectranet_take_pageout())
+       {
            set_banks();
+           spectranet_pageout_trace_active = true;
+           spectranet_pageout_trace_count = 0;
+           spectranet_boot_trace("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\\r\\n",
+               cpu->pc & 0xFFFF, cpu->sp & 0xFFFF,
+               (unsigned long)(bankr[0] - memory), (unsigned long)comp.flags);
+       }
    }
+   const unsigned trace_pc = cpu->pc & 0xFFFF;
    unsigned char opcode = cpu->MemIf->xm(cpu->pc++);
+   if (cpu->GetIdx() == 0 && spectranet_pageout_trace_active)
+   {
+       spectranet_boot_trace("[SPECTRANET] M1 #%02u PC=%04X OP=%02X NEXT=%04X BANK0=%08lX\\r\\n",
+           ++spectranet_pageout_trace_count, trace_pc, opcode, cpu->pc & 0xFFFF,
+           (unsigned long)(bankr[0] - memory));
+       if (spectranet_pageout_trace_count >= 64)
+           spectranet_pageout_trace_active = false;
+   }
    divmmc_m1_post_fetch();
    return opcode;
 }
