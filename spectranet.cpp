@@ -94,6 +94,7 @@ namespace
     static bool g_trap_fired = false;
     static bool g_trap_in_nmi = false;
     static bool g_trap_skip_once = false;
+    static bool g_exec_status_clear_pending = false;
 
     static unsigned char g_flash[FLASH_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
@@ -737,6 +738,7 @@ void spectranet_init(const char* ini_path)
     g_trap_fired = false;
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
+    g_exec_status_clear_pending = false;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
@@ -793,18 +795,37 @@ void spectranet_reset()
     g_trap_fired = false;
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
+    g_exec_status_clear_pending = false;
     w5100_reset();
 }
 
 bool spectranet_m1_trap(unsigned address)
 {
-    if (!g_enabled || g_trap_in_nmi)
+    if (!g_enabled)
         return false;
 
     address &= 0xFFFF;
 
-    // Spectranet's fixed CALL trap pages the interface back in when software
-    // calls one of the eight jump-table entry points at 3FF8-3FFF.
+    // EXECTRAP is a one-M1 status indication for the fixed page-out vector.
+    if (g_exec_status_clear_pending)
+    {
+        g_control &= (unsigned char)~0x02;
+        g_exec_status_clear_pending = false;
+    }
+
+    if (g_trap_in_nmi)
+        return false;
+
+    // RETN to 007C pages the Spectranet ROM out and resumes the Spectrum ROM.
+    if ((g_control & 0x01) && address == 0x007C)
+    {
+        g_control &= (unsigned char)~0x01;
+        g_control |= 0x02;
+        g_exec_status_clear_pending = true;
+        return false;
+    }
+
+    // The fixed CALL trap pages the interface back in for calls to 3FF8-3FFF.
     if (!(g_control & 0x01) && address >= 0x3FF8 && address <= 0x3FFF)
     {
         g_control |= 0x05; // PAGEIN + CALLTRAP status
