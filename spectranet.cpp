@@ -73,6 +73,9 @@ namespace
         SN_SR_UDP = 0x22,
         SN_SR_IPRAW = 0x32,
         SN_SR_MACRAW = 0x42
+
+        // Winsock shutdown() direction constants; use the documented SD_SEND value.
+        SOCKET_SHUTDOWN_SEND = 1
     };
 
     struct socket_state
@@ -422,7 +425,7 @@ namespace
         case SN_CR_DISCON:
             if (sn[SN_SR] == SN_SR_ESTABLISHED && state.handle != INVALID_SOCKET)
             {
-                if (shutdown(state.handle, SD_SEND) == 0)
+                if (shutdown(state.handle, SOCKET_SHUTDOWN_SEND) == 0)
                 {
                     state.disconnecting = true;
                     state.disconnect_started = GetTickCount();
@@ -439,7 +442,7 @@ namespace
             }
             else if (sn[SN_SR] == SN_SR_CLOSE_WAIT && state.handle != INVALID_SOCKET)
             {
-                shutdown(state.handle, SD_SEND);
+                shutdown(state.handle, SOCKET_SHUTDOWN_SEND);
                 close_socket_handle(socket);
                 sn[SN_SR] = SN_SR_CLOSED;
                 set_socket_interrupt(socket, SN_IR_DISCON);
