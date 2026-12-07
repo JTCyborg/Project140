@@ -80,7 +80,7 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
    unsigned char opcode = cpu->MemIf->xm(cpu->pc++);
    if (cpu->GetIdx() == 0 && spectranet_is_enabled() && spectranet_boot_trace_count < 512)
    {
-       spectranet_boot_trace("[SPECTRANET] BOOT #%03u PC=%04X OP=%02X NEXT=%04X SP=%04X BANK0=%08lX FLAGS=%08lX NMI=%u\\r\\n",
+       spectranet_boot_trace("[SPECTRANET] BOOT #%03u PC=%04X OP=%02X NEXT=%04X SP=%04X BANK0=%08lX FLAGS=%08lX NMI=%u\r\n",
            ++spectranet_boot_trace_count, trace_pc, opcode, cpu->pc & 0xFFFF,
            cpu->sp & 0xFFFF, (unsigned long)(bankr[0] - memory),
            (unsigned long)comp.flags, cpu->nmi_in_progress ? 1U : 0U);
