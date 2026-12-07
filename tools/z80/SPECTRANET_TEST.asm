@@ -7,7 +7,8 @@
 ;   2. W5100 VERSIONR (51h).
 ;   3. Writable W5100 common interrupt-mask register.
 ;   4. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
-;   5. UDP DNS A lookup for example.com through Cloudflare (1.1.1.1).
+;   5. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
+;   6. External TCP connect, HTTP request, and response from example.com.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
