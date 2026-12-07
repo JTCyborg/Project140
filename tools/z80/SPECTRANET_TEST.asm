@@ -19,6 +19,13 @@ START:
         ld hl,MSG
         call EFPRINT
 
+        ; Enable the Spectranet memory overlay before accessing 1000h/2000h.
+        ; The test program runs at 8000h, outside the overlay, so it can safely
+        ; keep executing while the lower 16 KiB is mapped to Spectranet.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+
         ; W5100 buffer pages are physically mapped independently of the
         ; register page. Verify page A (1000h window) first.
         ld a,$44
@@ -114,6 +121,10 @@ REPORT_FAIL:
         call EFPRINT
 
 HALT:
+        ; Return the lower 16 KiB to the normal Spectrum ROM/RAM map.
+        xor a
+        ld bc,$033B
+        out (c),a
         ei
 STOP:
         halt
