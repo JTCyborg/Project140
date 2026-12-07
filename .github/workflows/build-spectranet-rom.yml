@@ -17,9 +17,7 @@ permissions:
 jobs:
   build-rom:
     name: Build original Spectranet R1002.1 ROM
-    runs-on: ubuntu-latest
-    container:
-      image: node:20-bookworm
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out Project140
         uses: actions/checkout@v4
@@ -33,8 +31,8 @@ jobs:
 
       - name: Install original Z80 COFF build tools
         run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential make perl python3 binutils-z80 ca-certificates
 
       - name: Build 128 KiB Spectranet Flash image
