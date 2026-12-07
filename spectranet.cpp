@@ -427,6 +427,8 @@ namespace
                     state.disconnecting = true;
                     state.disconnect_started = GetTickCount();
                     sn[SN_SR] = SN_SR_FIN_WAIT;
+                    // W5100 reports DISCON when termination is requested.
+                    set_socket_interrupt(socket, SN_IR_DISCON);
                 }
                 else
                 {
