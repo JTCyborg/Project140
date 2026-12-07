@@ -249,19 +249,22 @@ ICMP_REPLY_READY:
         ld hl,MSG_IPRAW_CLOSE
         call EFPRINT
 
-        ; Resolve example.com through Cloudflare DNS (1.1.1.1) using the
-        ; emulated W5100 UDP socket. This verifies real outbound UDP and
-        ; reception of a DNS response; no host-side DNS test server is used.
+        ; Resolve example.com through the active Wi-Fi gateway's DNS forwarder
+        ; using the emulated W5100 UDP socket. This avoids assuming that
+        ; direct public DNS (for example 1.1.1.1) is permitted on the LAN.
         ld a,$02
         ld ($1400),a            ; Sn_MR = UDP
         ld a,$C0
         ld ($1404),a            ; Sn_PORT = C000h
         xor a
         ld ($1405),a
-        ld a,1
-        ld ($140C),a            ; Sn_DIPR = 1.1.1.1
+        ld a,($1001)
+        ld ($140C),a            ; Sn_DIPR = active Wi-Fi gateway DNS forwarder
+        ld a,($1002)
         ld ($140D),a
+        ld a,($1003)
         ld ($140E),a
+        ld a,($1004)
         ld ($140F),a
         xor a
         ld ($1410),a            ; Sn_DPORT = 53
@@ -320,18 +323,26 @@ DNS_REPLY_READY:
         ld a,$46
         ld bc,$013B
         out (c),a
-        ; UDP RX header must identify 1.1.1.1:53.
+        ; UDP RX source address must match the selected gateway.
         ld a,($2000)
-        cp 1
+        ld b,a
+        ld a,($1001)
+        cp b
         jp nz,FAIL_DNS_HEADER
         ld a,($2001)
-        cp 1
+        ld b,a
+        ld a,($1002)
+        cp b
         jp nz,FAIL_DNS_HEADER
         ld a,($2002)
-        cp 1
+        ld b,a
+        ld a,($1003)
+        cp b
         jp nz,FAIL_DNS_HEADER
         ld a,($2003)
-        cp 1
+        ld b,a
+        ld a,($1004)
+        cp b
         jp nz,FAIL_DNS_HEADER
         ld a,($2004)
         or a
