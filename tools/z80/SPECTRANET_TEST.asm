@@ -5,10 +5,9 @@
 ; Checks:
 ;   1. Physical W5100 TX/RX buffer page mapping through page A and page B.
 ;   2. W5100 VERSIONR (51h).
-;   3. Writable common register GAR[0].
-;   4. TCP socket OPEN/CONNECT/SEND/RECEIVE/CLOSE against the local
-;      Windows loopback server in run_spectranet_tcp_server.ps1.
-;   5. UDP socket OPEN/SEND/RECEIVE/CLOSE, including the 8-byte RX header.
+;   3. Writable W5100 common interrupt-mask register.
+;   4. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
+;      No local TCP/UDP echo server is required.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
@@ -65,469 +64,189 @@ START:
         ld hl,MSG_VERSION
         call EFPRINT
 
-        ; GAR[0] is writable. Verify the register window and write path.
-        ld a,$C0
-        ld ($1001),a
-        ld a,($1001)
-        cp $C0
+        ; IMR is a writable common register. Do not overwrite GAR:
+        ; the emulator exposes the active host Wi-Fi gateway there.
+        ld a,$0F
+        ld ($1016),a
+        ld a,($1016)
+        cp $0F
         jp nz,FAIL_COMMON
         ld hl,MSG_COMMON
         call EFPRINT
 
-        ; Open TCP socket 0 and verify INIT status.
+        ; Read the host's active IPv4 default gateway from W5100 GAR.
+        ; The emulator prefers an active Wi-Fi adapter.
+        ld a,($1001)
+        ld b,a
+        ld a,($1002)
+        or b
+        ld b,a
+        ld a,($1003)
+        or b
+        ld b,a
+        ld a,($1004)
+        or b
+        jp z,FAIL_GATEWAY
+
+        ; W5100 IPRAW mode with ICMP protocol.
+        ld a,($1001)
+        ld ($140C),a            ; Sn_DIPR = gateway
+        ld a,($1002)
+        ld ($140D),a
+        ld a,($1003)
+        ld ($140E),a
+        ld a,($1004)
+        ld ($140F),a
         ld a,$01
-        ld ($1400),a            ; Sn_MR = TCP
-        ld a,$C3
-        ld ($1404),a            ; Sn_PORT = C350h (50000)
-        ld a,$50
-        ld ($1405),a
+        ld ($1414),a            ; Sn_PROTO = ICMP
+        ld a,$03
+        ld ($1400),a            ; Sn_MR = IPRAW
         ld a,$01
         ld ($1401),a            ; Sn_CR = OPEN
-        ld a,($1403)            ; Sn_SR
-        cp $13
-        jp nz,FAIL_OPEN
-        ld hl,MSG_OPEN
+        ld a,($1403)
+        cp $32
+        jp nz,FAIL_IPRAW_OPEN
+        ld hl,MSG_IPRAW_OPEN
         call EFPRINT
 
-        ; Connect socket 0 to the local Windows TCP test server.
-        ; Local endpoint: 127.0.0.1:50001, source port remains 50000.
-        ld a,$7F
-        ld ($140C),a
-        xor a
-        ld ($140D),a
-        ld ($140E),a
-        ld a,$01
-        ld ($140F),a
-        ld a,$C3
-        ld ($1410),a
-        ld a,$51
-        ld ($1411),a
-        ld a,$04
-        ld ($1401),a            ; Sn_CR = CONNECT
-
-        ld b,100
-WAIT_CONNECT:
-        ld a,($1403)
-        cp $17
-        jp z,CONNECTED
-        ld a,($1402)
-        and $08                ; Sn_IR_TIMEOUT
-        jp nz,FAIL_CONNECT
-        call WAIT_TICK
-        djnz WAIT_CONNECT
-        jp FAIL_CONNECT
-
-CONNECTED:
-        ; Page B = 44h exposes socket 0 TX buffer at 2000h.
+        ; Build a 12-byte ICMP Echo Request in socket 0 TX buffer.
+        ; Type=8, Code=0, Checksum=6169h, ID=1234h, Sequence=0001h,
+        ; payload="P140". Checksum covers the complete ICMP message.
         ld a,$44
         ld bc,$013B
         out (c),a
-        ld a,'P'
+        ld a,$08
         ld ($2000),a
-        ld a,'I'
-        ld ($2001),a
-        ld a,'N'
-        ld ($2002),a
-        ld a,'G'
-        ld ($2003),a
         xor a
-        ld ($1424),a            ; Sn_TX_WR = 0004h
-        ld a,$04
+        ld ($2001),a
+        ld a,$61
+        ld ($2002),a
+        ld a,$69
+        ld ($2003),a
+        ld a,$12
+        ld ($2004),a
+        ld a,$34
+        ld ($2005),a
+        xor a
+        ld ($2006),a
+        inc a
+        ld ($2007),a
+        ld a,'P'
+        ld ($2008),a
+        ld a,'1'
+        ld ($2009),a
+        ld a,'4'
+        ld ($200A),a
+        ld a,'0'
+        ld ($200B),a
+
+        xor a
+        ld ($1424),a            ; Sn_TX_WR = 000Ch
+        ld a,$0C
         ld ($1425),a
         ld a,$20
-        ld ($1401),a            ; Sn_CR = SEND
+        ld ($1401),a            ; Sn_CR = SEND (host ICMP Echo)
 
-        ld b,100
-WAIT_SEND:
+        ; SEND_OK means the request was issued. A missing reply is checked
+        ; separately so router/firewall ICMP policy is reported accurately.
         ld a,($1402)
-        and $10                ; Sn_IR_SEND_OK
-        jp nz,SEND_COMPLETE
-        ld a,($1402)
-        and $08                ; Sn_IR_TIMEOUT
-        jp nz,FAIL_SEND
-        call WAIT_TICK
-        djnz WAIT_SEND
-        jp FAIL_SEND
-
-SEND_COMPLETE:
-        ld hl,MSG_TCP_SEND
+        and $10
+        jp z,FAIL_IPRAW_SEND
+        ld hl,MSG_IPRAW_SEND
         call EFPRINT
 
-        ; Wait for four response bytes from the host server.
         ld b,100
-WAIT_RESPONSE:
+WAIT_ICMP_REPLY:
         ld a,($1426)            ; Sn_RX_RSR high byte
         or a
-        jp nz,RESPONSE_READY
-        ld a,($1427)            ; Sn_RX_RSR low byte
-        cp 4
-        jp nc,RESPONSE_READY
+        jp nz,ICMP_REPLY_READY
+        ld a,($1427)
+        cp 18                   ; 6-byte packet info + 12-byte ICMP message
+        jp nc,ICMP_REPLY_READY
         call WAIT_TICK
-        djnz WAIT_RESPONSE
-        jp FAIL_RESPONSE
+        djnz WAIT_ICMP_REPLY
+        jp FAIL_ICMP_TIMEOUT
 
-RESPONSE_READY:
-        ; Page B = 46h exposes socket 0 RX buffer at 2000h.
+ICMP_REPLY_READY:
+        ; IPRAW RX format: source IPv4 (4), data length (2), ICMP packet.
         ld a,$46
         ld bc,$013B
         out (c),a
         ld a,($2000)
-        cp 'P'
-        jp nz,FAIL_DATA
+        ld b,a
+        ld a,($1001)
+        cp b
+        jp nz,FAIL_ICMP_HEADER
         ld a,($2001)
-        cp 'O'
-        jp nz,FAIL_DATA
+        ld b,a
+        ld a,($1002)
+        cp b
+        jp nz,FAIL_ICMP_HEADER
         ld a,($2002)
-        cp 'N'
-        jp nz,FAIL_DATA
+        ld b,a
+        ld a,($1003)
+        cp b
+        jp nz,FAIL_ICMP_HEADER
         ld a,($2003)
-        cp 'G'
-        jp nz,FAIL_DATA
-        ld hl,MSG_TCP_RECV
-        call EFPRINT
-
-        ; Commit consumption of the four received bytes.
-        xor a
-        ld ($1428),a            ; Sn_RX_RD = 0004h
-        ld a,$04
-        ld ($1429),a
-        ld a,$40
-        ld ($1401),a            ; Sn_CR = RECV
-
-        ; Close socket 0 and verify CLOSED status.
-        ld a,$10
-        ld ($1401),a            ; Sn_CR = CLOSE
-        ld a,($1403)
+        ld b,a
+        ld a,($1004)
+        cp b
+        jp nz,FAIL_ICMP_HEADER
+        ld a,($2004)
         or a
-        jp nz,FAIL_CLOSE
-        ld hl,MSG_CLOSE
-        call EFPRINT
-
-        ; UDP socket 0: send PING to the local Windows UDP echo server.
-        ; The W5100 RX buffer must prepend the 8-byte UDP source header.
-        ld a,$02
-        ld ($1400),a            ; Sn_MR = UDP
-        ld a,$C3
-        ld ($1404),a            ; Sn_PORT = C350h (50000)
-        ld a,$50
-        ld ($1405),a
-        ld a,$01
-        ld ($1401),a            ; Sn_CR = OPEN
-        ld a,($1403)
-        cp $22
-        jp nz,FAIL_UDP_OPEN
-
-        ; Destination 127.0.0.1:50002
-        ld a,$7F
-        ld ($140C),a
-        xor a
-        ld ($140D),a
-        ld ($140E),a
-        ld a,$01
-        ld ($140F),a
-        ld a,$C3
-        ld ($1410),a
-        ld a,$52
-        ld ($1411),a
-
-        ; Page B = 44h exposes socket 0 TX buffer.
-        ld a,$44
-        ld bc,$013B
-        out (c),a
-        ld a,'P'
-        ld ($2000),a
-        ld a,'I'
-        ld ($2001),a
-        ld a,'N'
-        ld ($2002),a
-        ld a,'G'
-        ld ($2003),a
-        xor a
-        ld ($1424),a            ; Sn_TX_WR = 0004h
-        ld a,$04
-        ld ($1425),a
-        ld a,$20
-        ld ($1401),a            ; Sn_CR = SEND
-
-        ld b,100
-WAIT_UDP_SEND:
-        ld a,($1402)
-        and $10                ; Sn_IR_SEND_OK
-        jp nz,UDP_SEND_COMPLETE
-        ld a,($1402)
-        and $08                ; Sn_IR_TIMEOUT
-        jp nz,FAIL_UDP_SEND
-        call WAIT_TICK
-        djnz WAIT_UDP_SEND
-        jp FAIL_UDP_SEND
-
-UDP_SEND_COMPLETE:
-        ld hl,MSG_UDP_SEND
-        call EFPRINT
-
-        ; A UDP datagram is received with an 8-byte source header + 4 bytes.
-        ld b,100
-WAIT_UDP_RESPONSE:
-        ld a,($1426)            ; Sn_RX_RSR high byte
-        or a
-        jp nz,UDP_RESPONSE_READY
-        ld a,($1427)            ; Sn_RX_RSR low byte
+        jp nz,FAIL_ICMP_HEADER
+        ld a,($2005)
         cp 12
-        jp nc,UDP_RESPONSE_READY
-        call WAIT_TICK
-        djnz WAIT_UDP_RESPONSE
-        jp FAIL_UDP_RESPONSE
+        jp nz,FAIL_ICMP_HEADER
 
-UDP_RESPONSE_READY:
-        ; Page B = 46h exposes socket 0 RX buffer.
-        ld a,$46
-        ld bc,$013B
-        out (c),a
-        ; Validate source address and UDP payload length in the 8-byte header.
-        ld a,($2000)
-        cp $7F
-        jp nz,FAIL_UDP_HEADER
-        ld a,($2001)
-        or a
-        jp nz,FAIL_UDP_HEADER
-        ld a,($2002)
-        or a
-        jp nz,FAIL_UDP_HEADER
-        ld a,($2003)
-        cp $01
-        jp nz,FAIL_UDP_HEADER
+        ; ICMP Echo Reply: type 0, code 0, same identifier/sequence/payload.
         ld a,($2006)
         or a
-        jp nz,FAIL_UDP_HEADER
+        jp nz,FAIL_ICMP_DATA
         ld a,($2007)
-        cp $04
-        jp nz,FAIL_UDP_HEADER
-
-        ; Validate PONG after the 8-byte UDP header.
-        ld a,($2008)
-        cp 'P'
-        jp nz,FAIL_UDP_DATA
-        ld a,($2009)
-        cp 'O'
-        jp nz,FAIL_UDP_DATA
+        or a
+        jp nz,FAIL_ICMP_DATA
         ld a,($200A)
-        cp 'N'
-        jp nz,FAIL_UDP_DATA
+        cp $12
+        jp nz,FAIL_ICMP_DATA
         ld a,($200B)
-        cp 'G'
-        jp nz,FAIL_UDP_DATA
-        ld hl,MSG_UDP_RECV
+        cp $34
+        jp nz,FAIL_ICMP_DATA
+        ld a,($200C)
+        or a
+        jp nz,FAIL_ICMP_DATA
+        ld a,($200D)
+        cp $01
+        jp nz,FAIL_ICMP_DATA
+        ld a,($200E)
+        cp 'P'
+        jp nz,FAIL_ICMP_DATA
+        ld a,($200F)
+        cp '1'
+        jp nz,FAIL_ICMP_DATA
+        ld a,($2010)
+        cp '4'
+        jp nz,FAIL_ICMP_DATA
+        ld a,($2011)
+        cp '0'
+        jp nz,FAIL_ICMP_DATA
+
+        ld hl,MSG_IPRAW_RECV
         call EFPRINT
 
-        ; Consume the complete 12-byte UDP frame (header + payload).
+        ; Consume 18 bytes (6-byte IPRAW info + 12-byte ICMP packet).
         xor a
-        ld ($1428),a            ; Sn_RX_RD = 000Ch
-        ld a,$0C
+        ld ($1428),a
+        ld a,$12
         ld ($1429),a
         ld a,$40
         ld ($1401),a            ; Sn_CR = RECV
-
         ld a,$10
         ld ($1401),a            ; Sn_CR = CLOSE
         ld a,($1403)
         or a
-        jp nz,FAIL_UDP_CLOSE
-        ld hl,MSG_UDP_CLOSE
-        call EFPRINT
-
-        ; Open two UDP sockets concurrently. Socket 0 uses TX/RX pages 44h/46h;
-        ; socket 1 uses pages 45h/47h. Distinct local ports identify each peer.
-        ld a,$02
-        ld ($1400),a            ; S0 UDP
-        ld a,$C3
-        ld ($1404),a            ; S0 local port 50000
-        ld a,$50
-        ld ($1405),a
-        ld a,$01
-        ld ($1401),a            ; S0 OPEN
-        ld a,($1403)
-        cp $22
-        jp nz,FAIL_MULTI_OPEN
-
-        ld a,$02
-        ld ($1500),a            ; S1 UDP
-        ld a,$C3
-        ld ($1504),a            ; S1 local port 50003
-        ld a,$53
-        ld ($1505),a
-        ld a,$01
-        ld ($1501),a            ; S1 OPEN
-        ld a,($1503)
-        cp $22
-        jp nz,FAIL_MULTI_OPEN
-
-        ; Both sockets target the same UDP echo server.
-        ld a,$7F
-        ld ($140C),a
-        ld ($150C),a
-        xor a
-        ld ($140D),a
-        ld ($140E),a
-        ld ($150D),a
-        ld ($150E),a
-        ld a,$01
-        ld ($140F),a
-        ld ($150F),a
-        ld a,$C3
-        ld ($1410),a
-        ld ($1510),a
-        ld a,$52
-        ld ($1411),a
-        ld ($1511),a
-
-        ; Socket 0 TX buffer is page 44h.
-        ld a,$44
-        ld bc,$013B
-        out (c),a
-        ld a,'P'
-        ld ($2000),a
-        ld a,'I'
-        ld ($2001),a
-        ld a,'N'
-        ld ($2002),a
-        ld a,'G'
-        ld ($2003),a
-        xor a
-        ld ($1424),a
-        ld a,$04
-        ld ($1425),a
-        ld a,$20
-        ld ($1401),a            ; S0 SEND
-
-        ; Socket 1 TX buffer is page 45h.
-        ld a,$45
-        ld bc,$013B
-        out (c),a
-        ld a,'P'
-        ld ($2000),a
-        ld a,'I'
-        ld ($2001),a
-        ld a,'N'
-        ld ($2002),a
-        ld a,'G'
-        ld ($2003),a
-        xor a
-        ld ($1524),a
-        ld a,$04
-        ld ($1525),a
-        ld a,$20
-        ld ($1501),a            ; S1 SEND
-
-        ; Wait for SEND_OK on both sockets.
-        ld b,100
-WAIT_MULTI_SEND:
-        ld a,($1402)
-        and $10
-        jp z,MULTI_SEND_S0_PENDING
-        ld a,($1502)
-        and $10
-        jp nz,MULTI_SEND_COMPLETE
-MULTI_SEND_S0_PENDING:
-        call WAIT_TICK
-        djnz WAIT_MULTI_SEND
-        jp FAIL_MULTI_SEND
-
-MULTI_SEND_COMPLETE:
-        ; Wait until both sockets have at least 12 RX bytes (8-byte header + PONG).
-        ld b,100
-WAIT_MULTI_RX:
-        ld a,($1426)
-        or a
-        jp nz,MULTI_RX_S0_READY
-        ld a,($1427)
-        cp 12
-        jp nc,MULTI_RX_S0_READY
-        jp MULTI_RX_S1_CHECK
-MULTI_RX_S0_READY:
-        ld a,($1526)
-        or a
-        jp nz,MULTI_RX_BOTH_READY
-        ld a,($1527)
-        cp 12
-        jp nc,MULTI_RX_BOTH_READY
-MULTI_RX_S1_CHECK:
-        call WAIT_TICK
-        djnz WAIT_MULTI_RX
-        jp FAIL_MULTI_RX
-
-MULTI_RX_BOTH_READY:
-        ; Verify socket 0 received its own datagram on RX page 46h.
-        ld a,$46
-        ld bc,$013B
-        out (c),a
-        ld a,($2000)
-        cp $7F
-        jp nz,FAIL_MULTI_DATA
-        ld a,($2007)
-        cp $04
-        jp nz,FAIL_MULTI_DATA
-        ld a,($2008)
-        cp 'P'
-        jp nz,FAIL_MULTI_DATA
-        ld a,($2009)
-        cp 'O'
-        jp nz,FAIL_MULTI_DATA
-        ld a,($200A)
-        cp 'N'
-        jp nz,FAIL_MULTI_DATA
-        ld a,($200B)
-        cp 'G'
-        jp nz,FAIL_MULTI_DATA
-
-        ; Verify socket 1 received its own datagram on RX page 47h.
-        ld a,$47
-        ld bc,$013B
-        out (c),a
-        ld a,($2000)
-        cp $7F
-        jp nz,FAIL_MULTI_DATA
-        ld a,($2007)
-        cp $04
-        jp nz,FAIL_MULTI_DATA
-        ld a,($2008)
-        cp 'P'
-        jp nz,FAIL_MULTI_DATA
-        ld a,($2009)
-        cp 'O'
-        jp nz,FAIL_MULTI_DATA
-        ld a,($200A)
-        cp 'N'
-        jp nz,FAIL_MULTI_DATA
-        ld a,($200B)
-        cp 'G'
-        jp nz,FAIL_MULTI_DATA
-
-        ld hl,MSG_MULTI
-        call EFPRINT
-
-        ; Consume each socket's complete UDP frame and close both sockets.
-        xor a
-        ld ($1428),a
-        ld a,$0C
-        ld ($1429),a
-        ld a,$40
-        ld ($1401),a            ; S0 RECV
-        xor a
-        ld ($1528),a
-        ld a,$0C
-        ld ($1529),a
-        ld a,$40
-        ld ($1501),a            ; S1 RECV
-        ld a,$10
-        ld ($1401),a            ; S0 CLOSE
-        ld ($1501),a            ; S1 CLOSE
-        ld a,($1403)
-        or a
-        jp nz,FAIL_MULTI_CLOSE
-        ld a,($1503)
-        or a
-        jp nz,FAIL_MULTI_CLOSE
-        ld hl,MSG_MULTI_CLOSE
+        jp nz,FAIL_IPRAW_CLOSE
+        ld hl,MSG_IPRAW_CLOSE
         call EFPRINT
 
         ld hl,MSG_OK
@@ -536,84 +255,36 @@ MULTI_RX_BOTH_READY:
 
 FAIL_PAGE_A:
         ld hl,ERR_PAGE_A
-        jr REPORT_FAIL
+        jp REPORT_FAIL
 FAIL_PAGE_B:
         ld hl,ERR_PAGE_B
-        jr REPORT_FAIL
+        jp REPORT_FAIL
 FAIL_VERSION:
         ld hl,ERR_VERSION
-        jr REPORT_FAIL
+        jp REPORT_FAIL
 FAIL_COMMON:
         ld hl,ERR_COMMON
-        jr REPORT_FAIL
-FAIL_OPEN:
-        ld hl,ERR_OPEN
-        jr REPORT_FAIL
-FAIL_CLOSE:
-        ld hl,ERR_CLOSE
         jp REPORT_FAIL
-FAIL_UDP_OPEN:
-        ld hl,ERR_UDP_OPEN
+FAIL_GATEWAY:
+        ld hl,ERR_GATEWAY
         jp REPORT_FAIL
-FAIL_UDP_SEND:
-        ld hl,ERR_UDP_SEND
-        jp UDP_NETWORK_FAIL
-FAIL_UDP_RESPONSE:
-        ld hl,ERR_UDP_RESPONSE
-        jp UDP_NETWORK_FAIL
-FAIL_UDP_HEADER:
-        ld hl,ERR_UDP_HEADER
-        jp UDP_NETWORK_FAIL
-FAIL_UDP_DATA:
-        ld hl,ERR_UDP_DATA
-        jp UDP_NETWORK_FAIL
-FAIL_UDP_CLOSE:
-        ld hl,ERR_UDP_CLOSE
+FAIL_IPRAW_OPEN:
+        ld hl,ERR_IPRAW_OPEN
         jp REPORT_FAIL
-FAIL_MULTI_OPEN:
-        ld hl,ERR_MULTI_OPEN
-        jp MULTI_NETWORK_FAIL
-FAIL_MULTI_SEND:
-        ld hl,ERR_MULTI_SEND
-        jp MULTI_NETWORK_FAIL
-FAIL_MULTI_RX:
-        ld hl,ERR_MULTI_RX
-        jp MULTI_NETWORK_FAIL
-FAIL_MULTI_DATA:
-        ld hl,ERR_MULTI_DATA
-        jp MULTI_NETWORK_FAIL
-FAIL_MULTI_CLOSE:
-        ld hl,ERR_MULTI_CLOSE
+FAIL_IPRAW_SEND:
+        ld hl,ERR_IPRAW_SEND
         jp REPORT_FAIL
-MULTI_NETWORK_FAIL:
-        push hl
-        ld a,$10
-        ld ($1401),a
-        ld ($1501),a
-        pop hl
+FAIL_ICMP_TIMEOUT:
+        ld hl,ERR_ICMP_TIMEOUT
         jp REPORT_FAIL
-UDP_NETWORK_FAIL:
-        push hl
-        ld a,$10
-        ld ($1401),a            ; Close UDP socket before reporting failure.
-        pop hl
+FAIL_ICMP_HEADER:
+        ld hl,ERR_ICMP_HEADER
         jp REPORT_FAIL
-FAIL_CONNECT:
-        ld hl,ERR_CONNECT
-        jp NETWORK_FAIL
-FAIL_SEND:
-        ld hl,ERR_SEND
-        jp NETWORK_FAIL
-FAIL_RESPONSE:
-        ld hl,ERR_RESPONSE
-        jp NETWORK_FAIL
-FAIL_DATA:
-        ld hl,ERR_DATA
-NETWORK_FAIL:
-        push hl
-        ld a,$10
-        ld ($1401),a            ; Close socket before reporting the failure.
-        pop hl
+FAIL_ICMP_DATA:
+        ld hl,ERR_ICMP_DATA
+        jp REPORT_FAIL
+FAIL_IPRAW_CLOSE:
+        ld hl,ERR_IPRAW_CLOSE
         jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
@@ -658,24 +329,14 @@ MSG_VERSION:
         db "W5100 VERSIONR 51: OK",13,10,0
 MSG_COMMON:
         db "W5100 COMMON REGISTER R/W: OK",13,10,0
-MSG_OPEN:
-        db "W5100 TCP SOCKET OPEN / INIT: OK",13,10,0
-MSG_TCP_SEND:
-        db "W5100 TCP SEND PING: OK",13,10,0
-MSG_TCP_RECV:
-        db "W5100 TCP RECEIVE PONG: OK",13,10,0
-MSG_CLOSE:
-        db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
-MSG_UDP_SEND:
-        db "W5100 UDP SEND PING: OK",13,10,0
-MSG_UDP_RECV:
-        db "W5100 UDP RECEIVE PONG / HEADER: OK",13,10,0
-MSG_UDP_CLOSE:
-        db "W5100 UDP SOCKET CLOSE / CLOSED: OK",13,10,0
-MSG_MULTI:
-        db "W5100 TWO UDP SOCKETS / ISOLATED RX BUFFERS: OK",13,10,0
-MSG_MULTI_CLOSE:
-        db "W5100 TWO UDP SOCKETS CLOSE: OK",13,10,0
+MSG_IPRAW_OPEN:
+        db "W5100 IPRAW SOCKET OPEN: OK",13,10,0
+MSG_IPRAW_SEND:
+        db "W5100 ICMP ECHO REQUEST TO ROUTER: SENT",13,10,0
+MSG_IPRAW_RECV:
+        db "W5100 ICMP ECHO REPLY FROM ROUTER: OK",13,10,0
+MSG_IPRAW_CLOSE:
+        db "W5100 IPRAW SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -687,40 +348,20 @@ ERR_VERSION:
         db "FAIL: W5100 VERSIONR (EXPECTED 51)",13,10,0
 ERR_COMMON:
         db "FAIL: W5100 COMMON REGISTER R/W",13,10,0
-ERR_OPEN:
-        db "FAIL: TCP SOCKET OPEN / INIT",13,10,0
-ERR_CLOSE:
-        db "FAIL: TCP SOCKET CLOSE / CLOSED",13,10,0
-ERR_CONNECT:
-        db "FAIL: TCP CONNECT TO 127.0.0.1:50001",13,10,0
-ERR_SEND:
-        db "FAIL: TCP SEND PING",13,10,0
-ERR_RESPONSE:
-        db "FAIL: TCP RESPONSE TIMEOUT",13,10,0
-ERR_DATA:
-        db "FAIL: TCP RESPONSE IS NOT PONG",13,10,0
-ERR_UDP_OPEN:
-        db "FAIL: UDP SOCKET OPEN",13,10,0
-ERR_UDP_SEND:
-        db "FAIL: UDP SEND PING",13,10,0
-ERR_UDP_RESPONSE:
-        db "FAIL: UDP RESPONSE TIMEOUT",13,10,0
-ERR_UDP_HEADER:
-        db "FAIL: UDP RX HEADER",13,10,0
-ERR_UDP_DATA:
-        db "FAIL: UDP RESPONSE IS NOT PONG",13,10,0
-ERR_UDP_CLOSE:
-        db "FAIL: UDP SOCKET CLOSE / CLOSED",13,10,0
-ERR_MULTI_OPEN:
-        db "FAIL: OPEN TWO UDP SOCKETS",13,10,0
-ERR_MULTI_SEND:
-        db "FAIL: SEND ON TWO UDP SOCKETS",13,10,0
-ERR_MULTI_RX:
-        db "FAIL: RECEIVE ON TWO UDP SOCKETS",13,10,0
-ERR_MULTI_DATA:
-        db "FAIL: UDP SOCKET BUFFER ISOLATION",13,10,0
-ERR_MULTI_CLOSE:
-        db "FAIL: CLOSE TWO UDP SOCKETS",13,10,0
+ERR_GATEWAY:
+        db "FAIL: NO ACTIVE WIFI DEFAULT GATEWAY",13,10,0
+ERR_IPRAW_OPEN:
+        db "FAIL: W5100 IPRAW SOCKET OPEN",13,10,0
+ERR_IPRAW_SEND:
+        db "FAIL: ICMP ECHO REQUEST COULD NOT BE SENT",13,10,0
+ERR_ICMP_TIMEOUT:
+        db "FAIL: ROUTER DID NOT RETURN ICMP ECHO",13,10,0
+ERR_ICMP_HEADER:
+        db "FAIL: ICMP REPLY SOURCE / PACKET HEADER",13,10,0
+ERR_ICMP_DATA:
+        db "FAIL: ICMP ECHO REPLY DATA",13,10,0
+ERR_IPRAW_CLOSE:
+        db "FAIL: W5100 IPRAW SOCKET CLOSE / CLOSED",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
