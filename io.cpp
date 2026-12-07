@@ -142,7 +142,7 @@ void port_ef_log_set_enabled(unsigned cpu, bool enabled)
     FILE *f = fopen(path, "ab");
     if (f)
     {
-        static const char marker[] = "[Port EF logging enabled]\\r\\n";
+        static const char marker[] = "[Port EF logging enabled]\r\n";
         fwrite(marker, 1, sizeof(marker) - 1, f);
         fclose(f);
     }
