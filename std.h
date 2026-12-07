@@ -1,5 +1,5 @@
 #ifndef _WIN32_WINNT
-#define _WIN32_WINNT        0x0500   // mouse wheel since win2k
+#define _WIN32_WINNT        0x0600   // Vista+ Winsock TCP keepalive controls
 #endif
 #define _WIN32_IE           0x0500   // for property sheet in win95. without this will not start in 9x
 #define DIRECTINPUT_VERSION 0x05b2   // joystick since dx 5.0 (for NT4, need 3.0)
@@ -8,6 +8,7 @@
 #define DIRECT3D_VERSION    0x0900
 //#define _CRT_SECURE_NO_DEPRECATE
 #define _CRT_NONSTDC_NO_DEPRECATE
+#include <winsock2.h>
 #include <windows.h>
 #include <windowsx.h>
 #include <setupapi.h>
