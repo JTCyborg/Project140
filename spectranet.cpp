@@ -161,7 +161,8 @@ void spectranet_reset()
     g_page_b = 0;
     // The CPLD pages in the fixed boot ROM after a hardware reset.
     g_control = 0x01;
-    g_trap = 0;
+    g_trap_address = 0;
+    g_trap_low_pending = false;
     memset(g_w5100_registers, 0x00, sizeof(g_w5100_registers));
     memset(g_w5100_buffers, 0x00, sizeof(g_w5100_buffers));
 }
