@@ -1091,7 +1091,14 @@ namespace
             return 0xFF;
 
         if (offset < W5100_SOCKET_BASE)
-            return g_w5100_registers[offset];
+        {
+            const unsigned char value = g_w5100_registers[offset];
+            if (offset >= 0x0001 && offset <= 0x0004)
+                spectranet_debug_printf(
+                    "Spectranet: W5100 GAR[%u] read = %02X\\n",
+                    offset - 1, value);
+            return value;
+        }
 
         const unsigned relative = offset - W5100_SOCKET_BASE;
         const unsigned socket = relative / W5100_SOCKET_STRIDE;
@@ -1190,7 +1197,7 @@ namespace
         if (reg >= SN_DIPR0 && reg < SN_DIPR0 + 4)
         {
             spectranet_debug_printf(
-                "Spectranet: W5100 S%u DIPR[%u] <= %02X\\n",
+                "Spectranet: W5100 S%u DIPR[%u] <= %02X\n",
                 socket, reg - SN_DIPR0, value);
         }
         sn[reg] = value;
