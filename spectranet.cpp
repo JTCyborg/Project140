@@ -1155,7 +1155,7 @@ namespace
         spectranet_debug_printf(
             "[SPECTRANET] ROM-MAP reason=%s PC=%04X PAGEIN=%u A=%02X B=%02X "
             "0000-0FFF=FLASH:00 1000-1FFF=%s:%02X 2000-2FFF=%s:%02X "
-            "3000-3FFF=SRAM:C0\\r\\n",
+            "3000-3FFF=SRAM:C0\r\n",
             reason, pc & 0xFFFF, (g_control & 0x01) ? 1U : 0U,
             g_page_a, g_page_b,
             (g_page_a <= 0x1F) ? "FLASH" : (g_page_a >= 0xC0 && g_page_a <= 0xDF) ? "SRAM" : "UNMAPPED",
@@ -1460,7 +1460,7 @@ bool spectranet_port_write(unsigned port, unsigned char value)
             const unsigned char old_page = g_page_a;
             g_page_a = value;
             spectranet_debug_printf(
-                "[SPECTRANET] ROM-PAGE-A PC=unknown %02X->%02X\\r\\n",
+                "[SPECTRANET] ROM-PAGE-A PC=unknown %02X->%02X\r\n",
                 old_page, g_page_a);
             log_memory_map("PAGE-A", 0);
         }
@@ -1471,7 +1471,7 @@ bool spectranet_port_write(unsigned port, unsigned char value)
             const unsigned char old_page = g_page_b;
             g_page_b = value;
             spectranet_debug_printf(
-                "[SPECTRANET] ROM-PAGE-B PC=unknown %02X->%02X\\r\\n",
+                "[SPECTRANET] ROM-PAGE-B PC=unknown %02X->%02X\r\n",
                 old_page, g_page_b);
             log_memory_map("PAGE-B", 0);
         }
@@ -1499,7 +1499,7 @@ bool spectranet_port_write(unsigned port, unsigned char value)
         if ((old_control ^ g_control) & 0x01)
             log_memory_map((g_control & 0x01) ? "CONTROL-PAGEIN" : "CONTROL-PAGEOUT", 0);
         if ((old_control ^ g_control) & 0x08)
-            spectranet_debug_printf("[SPECTRANET] PROGTRAP_EN=%u\\r\\n",
+            spectranet_debug_printf("[SPECTRANET] PROGTRAP_EN=%u\r\n",
                 (g_control & 0x08) ? 1U : 0U);
         return true;
     }
