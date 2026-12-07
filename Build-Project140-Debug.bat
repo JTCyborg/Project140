@@ -35,6 +35,14 @@ if not exist "%P140_ROOT%\io.cpp" (
     echo [ERROR] io.cpp not found.
     goto :error
 )
+if not exist "%P140_ROOT%\spectranet.cpp" (
+    echo [ERROR] spectranet.cpp not found.
+    goto :error
+)
+if not exist "%P140_ROOT%\spectranet.h" (
+    echo [ERROR] spectranet.h not found.
+    goto :error
+)
 
 echo [1/4] Preserving the previous executable and manifest...
 if exist "%EMU%" (
@@ -71,7 +79,7 @@ echo.
 echo [4/4] Recording build and source fingerprints...
 set "P140_ROOT=%P140_ROOT%"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
- "$ErrorActionPreference='Stop'; $r=$env:P140_ROOT; $e=Join-Path $r 'x32\emul.exe'; $m=Join-Path $r 'x32\build-info.txt'; $git=(& git -C $r rev-parse HEAD 2>$null); if($LASTEXITCODE -ne 0){$git='UNKNOWN'}; $s=(& git -C $r status --porcelain 2>$null); $dirty=if($LASTEXITCODE -eq 0){if($s){'YES'}else{'NO'}}else{'UNKNOWN'}; $files=@('Makefile','c32-rebuild-debug.cmd','memory.cpp','io.cpp','divmmc_rewrite.cpp'); $sb=New-Object System.Text.StringBuilder; [void]$sb.AppendLine('COMMIT='+$git); [void]$sb.AppendLine('WORKTREE_DIRTY='+$dirty); [void]$sb.AppendLine('EXE=x32/emul.exe'); [void]$sb.AppendLine('EXE_SIZE='+(Get-Item -LiteralPath $e).Length); [void]$sb.AppendLine('EXE_SHA256='+(Get-FileHash -Algorithm SHA256 -LiteralPath $e).Hash); foreach($f in $files){$p=Join-Path $r $f; if(Test-Path -LiteralPath $p){$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash; [void]$sb.AppendLine(('SOURCE_'+$f.Replace('/','_').Replace('.','_').ToUpper()+'_SHA256='+$h))}}; [void]$sb.AppendLine('BUILT_UTC='+[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')); [System.IO.File]::WriteAllText($m,$sb.ToString(),[System.Text.Encoding]::ASCII)"
+ "$ErrorActionPreference='Stop'; $r=$env:P140_ROOT; $e=Join-Path $r 'x32\emul.exe'; $m=Join-Path $r 'x32\build-info.txt'; $git=(& git -C $r rev-parse HEAD 2>$null); if($LASTEXITCODE -ne 0){$git='UNKNOWN'}; $s=(& git -C $r status --porcelain 2>$null); $dirty=if($LASTEXITCODE -eq 0){if($s){'YES'}else{'NO'}}else{'UNKNOWN'}; $files=@('Makefile','c32-rebuild-debug.cmd','memory.cpp','io.cpp','divmmc_rewrite.cpp','spectranet.cpp','spectranet.h','z80_main.inl','z80.cpp','init.cpp'); $sb=New-Object System.Text.StringBuilder; [void]$sb.AppendLine('COMMIT='+$git); [void]$sb.AppendLine('WORKTREE_DIRTY='+$dirty); [void]$sb.AppendLine('EXE=x32/emul.exe'); [void]$sb.AppendLine('EXE_SIZE='+(Get-Item -LiteralPath $e).Length); [void]$sb.AppendLine('EXE_SHA256='+(Get-FileHash -Algorithm SHA256 -LiteralPath $e).Hash); foreach($f in $files){$p=Join-Path $r $f; if(Test-Path -LiteralPath $p){$h=(Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash; [void]$sb.AppendLine(('SOURCE_'+$f.Replace('/','_').Replace('.','_').ToUpper()+'_SHA256='+$h))}}; [void]$sb.AppendLine('BUILT_UTC='+[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')); [System.IO.File]::WriteAllText($m,$sb.ToString(),[System.Text.Encoding]::ASCII)"
 if errorlevel 1 goto :error
 if not exist "%BUILD_INFO%" goto :error
 
