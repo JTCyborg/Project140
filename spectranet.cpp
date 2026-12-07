@@ -411,6 +411,13 @@ namespace
         socket_state& state = g_sockets[socket];
         const unsigned char mode = sn[SN_MR] & 0x0F;
 
+        spectranet_debug_printf(
+            "Spectranet: W5100 S%u CMD=%02X MR=%02X SR=%02X LPORT=%u DIP=%u.%u.%u.%u:%u TX_WR=%04X TX_RD=%04X\\n",
+            socket, command, sn[SN_MR], sn[SN_SR], read_be16(sn + SN_PORT0),
+            sn[SN_DIPR0], sn[SN_DIPR0 + 1], sn[SN_DIPR0 + 2], sn[SN_DIPR0 + 3],
+            read_be16(sn + SN_DPORT0), read_be16(sn + SN_TX_WR0),
+            read_be16(sn + SN_TX_RD0));
+
         switch (command)
         {
         case SN_CR_OPEN:
@@ -601,6 +608,10 @@ namespace
         }
 
         sn[SN_CR] = 0;
+        spectranet_debug_printf(
+            "Spectranet: W5100 S%u result SR=%02X IR=%02X RX_RSR=%u TX_FSR=%u\\n",
+            socket, sn[SN_SR], sn[SN_IR], read_be16(sn + SN_RX_RSR0),
+            read_be16(sn + SN_TX_FSR0));
     }
 
     static void w5100_service_socket(unsigned socket)
