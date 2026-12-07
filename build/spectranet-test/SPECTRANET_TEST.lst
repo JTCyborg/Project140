@@ -1,0 +1,111 @@
+warning[backslash]: File name contains \, use / instead (\ fails on most of the supported platforms): C:\Temp\trdos\140\tools\z80\..\..\tools\z80\SPECTRANET_TEST.asm
+# file opened: SPECTRANET_TEST.asm
+ 1    0000              ; Project140 Spectranet test program
+ 2    0000              ; Builds a bootable TR-DOS image with BOOT.B autostart loader.
+ 3    0000              ; The loader loads SPNETTST.C at 8000h and starts it.
+ 4    0000
+ 5    0000                      DEVICE ZXSPECTRUM128
+ 6    0000                      EMPTYTRD "SpectranetTest.TRD"
+ 7    0000
+ 8    0000                      ORG $8000
+ 9    8000              START:
+10    8000 F3                   di
+11    8001 AF                   xor a
+12    8002 D3 FE                out (254),a
+13    8004 21 13 80             ld hl,MSG
+14    8007              PRINT:
+15    8007 7E                   ld a,(hl)
+16    8008 B7                   or a
+17    8009 28 04                jr z,HALT
+18    800B D7                   rst $10
+19    800C 23                   inc hl
+20    800D 18 F8                jr PRINT
+21    800F              HALT:
+22    800F FB                   ei
+23    8010              STOP:
+24    8010 76                   halt
+25    8011 18 FD                jr STOP
+26    8013
+27    8013              MSG:
+28    8013 0D 0A 50 52          db 13,10,"PROJECT140 SPECTRANET TEST",13,10
+28    8017 4F 4A 45 43
+28    801B 54 31 34 30
+28    801F 20 53 50 45
+28    8023 43 54 52 41
+28    8027 4E 45 54 20
+28    802B 54 45 53 54
+28    802F 0D 0A
+29    8031 42 4F 4F 54          db "BOOT.B LOADER: OK",13,10
+29    8035 2E 42 20 4C
+29    8039 4F 41 44 45
+29    803D 52 3A 20 4F
+29    8041 4B 0D 0A
+30    8044 52 45 41 44          db "READY FOR HARDWARE TESTS",13,10,0
+30    8048 59 20 46 4F
+30    804C 52 20 48 41
+30    8050 52 44 57 41
+30    8054 52 45 20 54
+30    8058 45 53 54 53
+30    805C 0D 0A 00
+31    805F
+32    805F              ProgramEnd:
+33    805F                      ASSERT ProgramEnd <= $B000
+34    805F
+35    805F              ; -------------------------------------------------------------------------
+36    805F              ; TR-DOS BASIC autostart loader (BOOT.B).
+37    805F              ; Starts TR-DOS, loads the test binary to 8000h and executes it.
+38    805F              ; -------------------------------------------------------------------------
+39    805F                      ORG $B000
+40    B000              CLEAR       EQU $FD
+41    B000              LOAD        EQU $EF
+42    B000              CODE        EQU $AF
+43    B000              REM         EQU $EA
+44    B000              RANDOMIZE   EQU $F9
+45    B000              USR         EQU $C0
+46    B000              OUT_CMD     EQU $DF
+47    B000
+48    B000              basic_loader:
+49    B000 00 0A                DB      0,10
+50    B002 20 00                DW      l10_len
+51    B004 DF 32 33 39  l10:    DB      OUT_CMD, "239", $0E, $00, $00, $EF, $00, $00, ",", "1", $0E, $00, $00, $01, $00, $00, ":", CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+51    B008 0E 00 00 EF
+51    B00C 00 00 2C 31
+51    B010 0E 00 00 01
+51    B014 00 00 3A FD
+51    B018 33 32 37 36
+51    B01C 37 0E 00 00
+51    B020 7F FF 00 0D
+52    B024              l10_len EQU     $-l10
+53    B024
+54    B024 00 14                DB      0,20
+55    B026 2B 00                DW      l20_len
+56    B028 F9 C0 31 35  l20:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
+56    B02C 36 31 39 0E
+56    B030 00 00
+57    B032 03 3D                DW      15619
+58    B034 00 3A EA 3A          DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768", $0D
+58    B038 4C 4F 41 44
+58    B03C 20 22 53 50
+58    B040 4E 45 54 54
+58    B044 53 54 22 20
+58    B048 43 4F 44 45
+58    B04C 20 33 32 37
+58    B050 36 38 0D
+59    B053              l20_len EQU     $-l20
+60    B053
+61    B053 00 1E                DB      0,30
+62    B055 0D 00                DW      l30_len
+63    B057 F9 C0 33 32  l30:    DB      RANDOMIZE, USR, "32768", $0E, $00, $00
+63    B05B 37 36 38 0E
+63    B05F 00 00
+64    B061 00 80                DW      32768
+65    B063 0D                   DB      $0D
+66    B064              l30_len EQU     $-l30
+67    B064
+68    B064 80                   DB      $80
+69    B065              basic_loader_end:
+70    B065
+71    B065                      SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
+72    B065                      SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,ProgramEnd-$8000
+73    B065
+# file closed: SPECTRANET_TEST.asm
