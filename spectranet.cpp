@@ -96,6 +96,29 @@ namespace
     static bool g_trap_skip_once = false;
     static bool g_exec_status_clear_pending = false;
 
+    enum flash_chip_type
+    {
+        FLASH_CHIP_AMD_29F010,
+        FLASH_CHIP_SST_39SF010A
+    };
+
+    enum flash_command_state
+    {
+        FLASH_CMD_IDLE,
+        FLASH_CMD_UNLOCK1,
+        FLASH_CMD_UNLOCK2,
+        FLASH_CMD_PROGRAM,
+        FLASH_CMD_ERASE_UNLOCK1,
+        FLASH_CMD_ERASE_UNLOCK2,
+        FLASH_CMD_ERASE_CONFIRM
+    };
+
+    static flash_chip_type g_flash_chip = FLASH_CHIP_SST_39SF010A;
+    static flash_command_state g_flash_command = FLASH_CMD_IDLE;
+    static bool g_flash_id_mode = false;
+    static bool g_flash_dirty = false;
+    static char g_flash_image_path[MAX_PATH] = "spectranet.rom";
+
     static unsigned char g_flash[FLASH_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_w5100_registers[W5100_REGISTER_SIZE];
@@ -652,6 +675,100 @@ namespace
         sn[reg] = value;
     }
 
+    static unsigned char flash_manufacturer_id()
+    {
+        return g_flash_chip == FLASH_CHIP_SST_39SF010A ? 0xBF : 0x01;
+    }
+
+    static unsigned char flash_device_id()
+    {
+        return g_flash_chip == FLASH_CHIP_SST_39SF010A ? 0xB5 : 0x20;
+    }
+
+    static void flash_reset_command()
+    {
+        g_flash_command = FLASH_CMD_IDLE;
+        g_flash_id_mode = false;
+    }
+
+    static void flash_erase(unsigned address)
+    {
+        const unsigned sector_size = g_flash_chip == FLASH_CHIP_SST_39SF010A ?
+            0x1000 : 0x4000;
+        const unsigned first = address & ~(sector_size - 1);
+        if (first < sizeof(g_flash))
+        {
+            unsigned count = sector_size;
+            if (first + count > sizeof(g_flash))
+                count = (unsigned)sizeof(g_flash) - first;
+            memset(g_flash + first, 0xFF, count);
+            g_flash_dirty = true;
+        }
+    }
+
+    static void flash_write(unsigned address, unsigned char value)
+    {
+        if (value == 0xF0)
+        {
+            flash_reset_command();
+            return;
+        }
+
+        switch (g_flash_command)
+        {
+        case FLASH_CMD_IDLE:
+            if (address == 0x5555 && value == 0xAA)
+                g_flash_command = FLASH_CMD_UNLOCK1;
+            break;
+
+        case FLASH_CMD_UNLOCK1:
+            g_flash_command = (address == 0x2AAA && value == 0x55) ?
+                FLASH_CMD_UNLOCK2 : FLASH_CMD_IDLE;
+            break;
+
+        case FLASH_CMD_UNLOCK2:
+            g_flash_command = FLASH_CMD_IDLE;
+            if (address == 0x5555 && value == 0x90)
+                g_flash_id_mode = true;
+            else if (address == 0x5555 && value == 0xA0)
+                g_flash_command = FLASH_CMD_PROGRAM;
+            else if (address == 0x5555 && value == 0x80)
+                g_flash_command = FLASH_CMD_ERASE_UNLOCK1;
+            break;
+
+        case FLASH_CMD_PROGRAM:
+            if (address < sizeof(g_flash))
+            {
+                // NOR Flash programming can only change a bit from 1 to 0.
+                g_flash[address] &= value;
+                g_flash_dirty = true;
+            }
+            g_flash_command = FLASH_CMD_IDLE;
+            break;
+
+        case FLASH_CMD_ERASE_UNLOCK1:
+            g_flash_command = (address == 0x5555 && value == 0xAA) ?
+                FLASH_CMD_ERASE_UNLOCK2 : FLASH_CMD_IDLE;
+            break;
+
+        case FLASH_CMD_ERASE_UNLOCK2:
+            g_flash_command = (address == 0x2AAA && value == 0x55) ?
+                FLASH_CMD_ERASE_CONFIRM : FLASH_CMD_IDLE;
+            break;
+
+        case FLASH_CMD_ERASE_CONFIRM:
+            if (value == 0x30)
+                flash_erase(address);
+            else if (address == 0x5555 && value == 0x10)
+            {
+                memset(g_flash, 0xFF, sizeof(g_flash));
+                g_flash_dirty = true;
+            }
+            g_flash_command = FLASH_CMD_IDLE;
+            break;
+        }
+    }
+
     static bool read_physical_page(unsigned char page, unsigned offset,
         unsigned char& value)
     {
@@ -659,7 +776,15 @@ namespace
 
         if (page < FLASH_PAGE_COUNT)
         {
-            value = g_flash[(unsigned)page * PAGE_SIZE + offset];
+            const unsigned address = (unsigned)page * PAGE_SIZE + offset;
+            if (g_flash_id_mode)
+            {
+                if (address == 0) value = flash_manufacturer_id();
+                else if (address == 1) value = flash_device_id();
+                else value = 0xFF;
+            }
+            else
+                value = g_flash[address];
             return true;
         }
 
@@ -692,7 +817,10 @@ namespace
         offset &= PAGE_SIZE - 1;
 
         if (page < FLASH_PAGE_COUNT)
+        {
+            flash_write((unsigned)page * PAGE_SIZE + offset, value);
             return true;
+        }
 
         if (page == 0x40)
         {
@@ -742,6 +870,9 @@ void spectranet_init(const char* ini_path)
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
+    g_flash_dirty = false;
+    g_flash_chip = FLASH_CHIP_SST_39SF010A;
+    flash_reset_command();
     w5100_reset();
 
     if (!ini_path || !ini_path[0])
@@ -761,23 +892,34 @@ void spectranet_init(const char* ini_path)
     }
     g_winsock_started = true;
 
-    char image_path[MAX_PATH] = "spectranet.rom";
-    GetPrivateProfileStringA("SPECTRANET", "FlashImage", "spectranet.rom",
-        image_path, sizeof(image_path), ini_path);
+    char chip_name[64] = "SST39SF010A";
+    GetPrivateProfileStringA("SPECTRANET", "FlashChip", "SST39SF010A",
+        chip_name, sizeof(chip_name), ini_path);
+    if (_stricmp(chip_name, "AM29F010") == 0 ||
+        _stricmp(chip_name, "AMD29F010") == 0)
+        g_flash_chip = FLASH_CHIP_AMD_29F010;
+    else
+        g_flash_chip = FLASH_CHIP_SST_39SF010A;
 
-    FILE* image = fopen(image_path, "rb");
+    GetPrivateProfileStringA("SPECTRANET", "FlashImage", "spectranet.rom",
+        g_flash_image_path, sizeof(g_flash_image_path), ini_path);
+
+    FILE* image = fopen(g_flash_image_path, "rb");
     if (image)
     {
         const size_t loaded = fread(g_flash, 1, sizeof(g_flash), image);
         fclose(image);
         printf("Spectranet: Flash image loaded (%u/%u bytes): %s\n",
-            (unsigned)loaded, (unsigned)sizeof(g_flash), image_path);
+            (unsigned)loaded, (unsigned)sizeof(g_flash), g_flash_image_path);
     }
     else
     {
         printf("Spectranet: Flash image not found: %s (Flash reads as FF)\n",
-            image_path);
+            g_flash_image_path);
     }
+    printf("Spectranet: Flash model %s\n",
+        g_flash_chip == FLASH_CHIP_SST_39SF010A ? "SST39SF010A (4 KiB sectors)" :
+        "AM29F010 (16 KiB sectors)");
     printf("Spectranet: W5100 network emulation enabled (Winsock 2.2)\n");
 }
 
@@ -796,6 +938,7 @@ void spectranet_reset()
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
     g_exec_status_clear_pending = false;
+    flash_reset_command();
     w5100_reset();
 }
 
@@ -883,6 +1026,27 @@ void spectranet_service()
 
 void spectranet_done()
 {
+    if (g_flash_dirty && g_flash_image_path[0])
+    {
+        FILE* image = fopen(g_flash_image_path, "wb");
+        if (image)
+        {
+            const size_t written = fwrite(g_flash, 1, sizeof(g_flash), image);
+            fclose(image);
+            if (written == sizeof(g_flash))
+            {
+                g_flash_dirty = false;
+                printf("Spectranet: Flash image saved (%u bytes): %s\n",
+                    (unsigned)written, g_flash_image_path);
+            }
+            else
+                printf("Spectranet: Flash image save incomplete (%u/%u bytes): %s\n",
+                    (unsigned)written, (unsigned)sizeof(g_flash), g_flash_image_path);
+        }
+        else
+            printf("Spectranet: cannot save Flash image: %s\n", g_flash_image_path);
+    }
+
     if (g_socket_handles_initialized && g_winsock_started)
     {
         for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
