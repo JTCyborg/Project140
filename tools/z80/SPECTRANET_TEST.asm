@@ -6,7 +6,8 @@
 ;   1. Physical W5100 TX/RX buffer page mapping through page A and page B.
 ;   2. W5100 VERSIONR (51h).
 ;   3. Writable common register GAR[0].
-;   4. TCP socket 0 OPEN -> INIT (13h) -> CLOSE -> CLOSED (00h).
+;   4. TCP socket OPEN/CONNECT/SEND/RECEIVE/CLOSE against the local
+;      Windows loopback server in run_spectranet_tcp_server.ps1.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
