@@ -14,13 +14,13 @@ error: invalid ROM size for NGS (need 512kb), NGS disabled
 error: can't find label file C:\Temp\trdos\140\x32\sos.l
 warning: libpng12.dll not found or wrong version -> png support disabled
 warning: zlib1.dll not found or wrong version -> csw 2.0 support disabled
-Spectranet: host default gateway 0.0.0.0 (active Wi-Fi)
+Spectranet: host default gateway 192.168.1.1 (active Wi-Fi)
 Spectranet: Flash image loaded (131072/131072 bytes): spectranet.rom
 Spectranet: Flash model SST39SF010A (4 KiB sectors)
 Spectranet: W5100 network card connected (Winsock 2.2)
 [SPECTRANET] ROM-MAP reason=RESET PC=0000 PAGEIN=1 A=00 B=00 0000-0FFF=FLASH:00 1000-1FFF=FLASH:00 2000-2FFF=FLASH:00 3000-3FFF=SRAM:C0
 
-Spectranet: host default gateway 0.0.0.0 (active Wi-Fi)
+Spectranet: host default gateway 192.168.1.1 (active Wi-Fi)
 [SPECTRANET] BOOT #001 PC=0000 OP=F3 NEXT=0001 SP=0000 BANK0=0040C000 FLAGS=00000000 NMI=0
 
 [SPECTRANET] BOOT #002 PC=0001 OP=C3 NEXT=0002 SP=0000 BANK0=0040C000 FLAGS=00000000 NMI=0
@@ -2435,7 +2435,7 @@ Spectranet: host default gateway 0.0.0.0 (active Wi-Fi)
 
 [SPECTRANET] ROM-MAP reason=PAGE-A PC=0000 PAGEIN=1 A=40 B=03 0000-0FFF=FLASH:00 1000-1FFF=UNMAPPED:40 2000-2FFF=FLASH:03 3000-3FFF=SRAM:C0
 
-Spectranet: host default gateway 0.0.0.0 (active Wi-Fi)
+Spectranet: host default gateway 192.168.1.1 (active Wi-Fi)
 [SPECTRANET] ROM-PAGE-A PC=unknown 40->1F
 
 [SPECTRANET] ROM-MAP reason=PAGE-A PC=0000 PAGEIN=1 A=1F B=03 0000-0FFF=FLASH:00 1000-1FFF=FLASH:1F 2000-2FFF=FLASH:03 3000-3FFF=SRAM:C0
@@ -2916,7 +2916,11 @@ Spectranet: host default gateway 0.0.0.0 (active Wi-Fi)
 
 [SPECTRANET] ROM-MAP reason=PAGE-A PC=0000 PAGEIN=1 A=40 B=03 0000-0FFF=FLASH:00 1000-1FFF=UNMAPPED:40 2000-2FFF=FLASH:03 3000-3FFF=SRAM:C0
 
-Spectranet: ignored guest GAR[0] write FF (host gateway)\nSpectranet: ignored guest GAR[1] write FF (host gateway)\nSpectranet: ignored guest GAR[2] write FF (host gateway)\nSpectranet: ignored guest GAR[3] write FF (host gateway)\n[SPECTRANET] ROM-PAGE-A PC=unknown 40->1F
+Spectranet: ignored guest GAR[0] write FF (host gateway)
+Spectranet: ignored guest GAR[1] write FF (host gateway)
+Spectranet: ignored guest GAR[2] write FF (host gateway)
+Spectranet: ignored guest GAR[3] write FF (host gateway)
+[SPECTRANET] ROM-PAGE-A PC=unknown 40->1F
 
 [SPECTRANET] ROM-MAP reason=PAGE-A PC=0000 PAGEIN=1 A=1F B=03 0000-0FFF=FLASH:00 1000-1FFF=FLASH:1F 2000-2FFF=FLASH:03 3000-3FFF=SRAM:C0
 
@@ -3382,10 +3386,18 @@ Spectranet: ignored guest GAR[0] write FF (host gateway)\nSpectranet: ignored gu
 
 [SPECTRANET] ROM-MAP reason=PAGE-A PC=0000 PAGEIN=1 A=40 B=44 0000-0FFF=FLASH:00 1000-1FFF=UNMAPPED:40 2000-2FFF=UNMAPPED:44 3000-3FFF=SRAM:C0
 
-Spectranet: W5100 GAR[0] read = C0\nSpectranet: W5100 GAR[1] read = A8\nSpectranet: W5100 GAR[2] read = 01\nSpectranet: W5100 GAR[3] read = 01\nSpectranet: W5100 GAR[0] read = C0\nSpectranet: W5100 S0 DIPR[0] <= C0
-Spectranet: W5100 GAR[1] read = A8\nSpectranet: W5100 S0 DIPR[1] <= A8
-Spectranet: W5100 GAR[2] read = 01\nSpectranet: W5100 S0 DIPR[2] <= 01
-Spectranet: W5100 GAR[3] read = 01\nSpectranet: W5100 S0 DIPR[3] <= 01
+Spectranet: W5100 GAR[0] read = C0
+Spectranet: W5100 GAR[1] read = A8
+Spectranet: W5100 GAR[2] read = 01
+Spectranet: W5100 GAR[3] read = 01
+Spectranet: W5100 GAR[0] read = C0
+Spectranet: W5100 S0 DIPR[0] <= C0
+Spectranet: W5100 GAR[1] read = A8
+Spectranet: W5100 S0 DIPR[1] <= A8
+Spectranet: W5100 GAR[2] read = 01
+Spectranet: W5100 S0 DIPR[2] <= 01
+Spectranet: W5100 GAR[3] read = 01
+Spectranet: W5100 S0 DIPR[3] <= 01
 Spectranet: W5100 S0 CMD=01 MR=03 SR=00 LPORT=0 DIP=192.168.1.1:0 TX_WR=0000 TX_RD=0000
 Spectranet: W5100 S0 result SR=32 IR=00 RX_RSR=0 TX_FSR=2048
 Spectranet: W5100 S0 CMD=20 MR=03 SR=32 LPORT=0 DIP=192.168.1.1:0 TX_WR=000C TX_RD=0000
@@ -3395,14 +3407,22 @@ Spectranet: W5100 S0 result SR=32 IR=14 RX_RSR=18 TX_FSR=2048
 
 [SPECTRANET] ROM-MAP reason=PAGE-B PC=0000 PAGEIN=1 A=40 B=46 0000-0FFF=FLASH:00 1000-1FFF=UNMAPPED:40 2000-2FFF=UNMAPPED:46 3000-3FFF=SRAM:C0
 
-Spectranet: W5100 GAR[0] read = C0\nSpectranet: W5100 GAR[1] read = A8\nSpectranet: W5100 GAR[2] read = 01\nSpectranet: W5100 GAR[3] read = 01\nSpectranet: W5100 S0 CMD=40 MR=03 SR=32 LPORT=0 DIP=192.168.1.1:0 TX_WR=000C TX_RD=000C
+Spectranet: W5100 GAR[0] read = C0
+Spectranet: W5100 GAR[1] read = A8
+Spectranet: W5100 GAR[2] read = 01
+Spectranet: W5100 GAR[3] read = 01
+Spectranet: W5100 S0 CMD=40 MR=03 SR=32 LPORT=0 DIP=192.168.1.1:0 TX_WR=000C TX_RD=000C
 Spectranet: W5100 S0 result SR=32 IR=14 RX_RSR=0 TX_FSR=2048
 Spectranet: W5100 S0 CMD=10 MR=03 SR=32 LPORT=0 DIP=192.168.1.1:0 TX_WR=000C TX_RD=000C
 Spectranet: W5100 S0 result SR=00 IR=00 RX_RSR=0 TX_FSR=2048
-Spectranet: W5100 GAR[0] read = C0\nSpectranet: W5100 S0 DIPR[0] <= C0
-Spectranet: W5100 GAR[1] read = A8\nSpectranet: W5100 S0 DIPR[1] <= A8
-Spectranet: W5100 GAR[2] read = 01\nSpectranet: W5100 S0 DIPR[2] <= 01
-Spectranet: W5100 GAR[3] read = 01\nSpectranet: W5100 S0 DIPR[3] <= 01
+Spectranet: W5100 GAR[0] read = C0
+Spectranet: W5100 S0 DIPR[0] <= C0
+Spectranet: W5100 GAR[1] read = A8
+Spectranet: W5100 S0 DIPR[1] <= A8
+Spectranet: W5100 GAR[2] read = 01
+Spectranet: W5100 S0 DIPR[2] <= 01
+Spectranet: W5100 GAR[3] read = 01
+Spectranet: W5100 S0 DIPR[3] <= 01
 Spectranet: W5100 S0 CMD=01 MR=02 SR=00 LPORT=49152 DIP=192.168.1.1:53 TX_WR=0000 TX_RD=0000
 Spectranet: W5100 S0 result SR=22 IR=00 RX_RSR=0 TX_FSR=2048
 [SPECTRANET] ROM-PAGE-B PC=unknown 46->44
@@ -3411,11 +3431,17 @@ Spectranet: W5100 S0 result SR=22 IR=00 RX_RSR=0 TX_FSR=2048
 
 Spectranet: W5100 S0 CMD=20 MR=02 SR=22 LPORT=49152 DIP=192.168.1.1:53 TX_WR=001D TX_RD=0000
 Spectranet: W5100 S0 result SR=22 IR=00 RX_RSR=0 TX_FSR=2048
-Spectranet: W5100 S0 UDP TX 29 bytes to 192.168.1.1:53\nSpectranet: W5100 S0 UDP RX 61 bytes from 192.168.1.1:53\n[SPECTRANET] ROM-PAGE-B PC=unknown 44->46
+Spectranet: W5100 S0 UDP TX 29 bytes to 192.168.1.1:53
+Spectranet: W5100 S0 UDP RX 61 bytes from 192.168.1.1:53
+[SPECTRANET] ROM-PAGE-B PC=unknown 44->46
 
 [SPECTRANET] ROM-MAP reason=PAGE-B PC=0000 PAGEIN=1 A=40 B=46 0000-0FFF=FLASH:00 1000-1FFF=UNMAPPED:40 2000-2FFF=UNMAPPED:46 3000-3FFF=SRAM:C0
 
-Spectranet: W5100 GAR[0] read = C0\nSpectranet: W5100 GAR[1] read = A8\nSpectranet: W5100 GAR[2] read = 01\nSpectranet: W5100 GAR[3] read = 01\nSpectranet: W5100 S0 CMD=10 MR=02 SR=22 LPORT=49152 DIP=192.168.1.1:53 TX_WR=001D TX_RD=001D
+Spectranet: W5100 GAR[0] read = C0
+Spectranet: W5100 GAR[1] read = A8
+Spectranet: W5100 GAR[2] read = 01
+Spectranet: W5100 GAR[3] read = 01
+Spectranet: W5100 S0 CMD=10 MR=02 SR=22 LPORT=49152 DIP=192.168.1.1:53 TX_WR=001D TX_RD=001D
 Spectranet: W5100 S0 result SR=00 IR=00 RX_RSR=0 TX_FSR=2048
 [SPECTRANET] ROM-MAP reason=CONTROL-PAGEOUT PC=0000 PAGEIN=0 A=40 B=46 0000-0FFF=FLASH:00 1000-1FFF=UNMAPPED:40 2000-2FFF=UNMAPPED:46 3000-3FFF=SRAM:C0
 
