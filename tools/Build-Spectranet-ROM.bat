@@ -10,32 +10,28 @@ if errorlevel 1 (
     exit /b 1
 )
 
-where wsl.exe >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: WSL is required for the original GNU Z80 binutils build.
-    echo Install WSL Ubuntu, then run:
-    echo   sudo apt update
-    echo   sudo apt install -y build-essential make perl python3 binutils-z80
-    exit /b 1
+set "BASH="
+if defined MSYS2_ROOT if exist "%MSYS2_ROOT%\usr\bin\bash.exe" set "BASH=%MSYS2_ROOT%\usr\bin\bash.exe"
+if not defined BASH if exist "C:\msys64\usr\bin\bash.exe" set "BASH=C:\msys64\usr\bin\bash.exe"
+if not defined BASH (
+    for /f "delims=" %%B in ('where bash.exe 2^>nul') do if not defined BASH set "BASH=%%B"
 )
 
-echo [Spectranet] Checking WSL toolchain...
-wsl.exe bash -lc "command -v make >/dev/null && command -v perl >/dev/null && command -v python3 >/dev/null && command -v z80-unknown-coff-as >/dev/null && command -v z80-unknown-coff-ld >/dev/null"
-if errorlevel 1 (
-    echo ERROR: missing WSL build dependencies.
-    echo In your WSL Ubuntu terminal run:
-    echo   sudo apt update
-    echo   sudo apt install -y build-essential make perl python3 binutils-z80
-    exit /b 1
-)
-
-echo [Spectranet] Building original R1002.1 firmware...
-wsl.exe bash -lc "cd \"$(wslpath -a '%ROOT%')\" && bash tools/build_spectranet_rom.sh"
-if errorlevel 1 (
-    echo ERROR: Spectranet ROM build failed.
-    exit /b 1
+if defined BASH (
+    echo [Spectranet] Checking local GNU Z80 COFF toolchain...
+    "%BASH%" -lc "for t in make perl python3 z80-unknown-coff-as z80-unknown-coff-ld z80-unknown-coff-ar z80-unknown-coff-ranlib; do command -v $t >/dev/null 2>&1 || exit 1; done"
+    if not errorlevel 1 (
+        echo [Spectranet] Building original R1002.1 firmware locally...
+        "%BASH%" "%ROOT%\tools\build_spectranet_rom.sh"
+        exit /b %ERRORLEVEL%
+    )
 )
 
 echo.
-echo [OK] x32\spectranet.rom created.
+echo [INFO] A local GNU Z80 COFF toolchain was not found.
+echo [INFO] No WSL or Ubuntu installation is needed.
+echo [INFO] The ROM is built by the repository's GitHub Actions workflow.
+echo [INFO] Open the workflow page, run it, and download artifact:
+echo        spectranet-rom-r1002.1
+start "" "https://github.com/JTCyborg/Project140/actions/workflows/build-spectranet-rom.yml"
 exit /b 0
