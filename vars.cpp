@@ -5,6 +5,7 @@
 #include "debug.h"
 #include "memory.h"
 #include "divmmc.h"
+#include "spectranet.h"
 #include "divmmc.h"
 #include "gsz80.h"
 #include "z80.h"
@@ -37,10 +38,18 @@ void __cdecl SetLastT();
 void out(unsigned port, unsigned char val);
 unsigned char in(unsigned port);
 
+void m_nmi(ROM_MODE page);
+
 Z80INLINE unsigned char m1_cycle(Z80 *cpu)
 {
    divmmc_m1_pre_fetch(cpu->pc);
    cpu->r_low++; cpu->t += 4;
+   if (cpu->GetIdx() == 0 && !cpu->nmi_in_progress &&
+       spectranet_m1_trap(cpu->pc))
+   {
+       cpu->nmi_in_progress = true;
+       m_nmi(RM_NOCHANGE);
+   }
    unsigned char opcode = cpu->MemIf->xm(cpu->pc++);
    divmmc_m1_post_fetch();
    return opcode;
