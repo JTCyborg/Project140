@@ -939,18 +939,18 @@ void spectranet_init(const char* ini_path)
         const int wsa_result = WSAStartup(MAKEWORD(2, 2), &data);
         if (wsa_result != 0)
         {
-            printf("Spectranet: WSAStartup failed (%d), network card disconnected\\n",
+            printf("Spectranet: WSAStartup failed (%d), network card disconnected\n",
                 wsa_result);
             g_network_enabled = false;
         }
         else
         {
             g_winsock_started = true;
-            printf("Spectranet: W5100 network card connected (Winsock 2.2)\\n");
+            printf("Spectranet: W5100 network card connected (Winsock 2.2)\n");
         }
     }
     else
-        printf("Spectranet: W5100 network card disconnected by configuration\\n");
+        printf("Spectranet: W5100 network card disconnected by configuration\n");
 }
 
 void spectranet_reset()
