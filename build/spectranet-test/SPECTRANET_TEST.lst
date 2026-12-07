@@ -52,60 +52,59 @@ warning[backslash]: File name contains \, use / instead (\ fails on most of the 
 33    805F                      ASSERT ProgramEnd <= $B000
 34    805F
 35    805F              ; -------------------------------------------------------------------------
-36    805F              ; TR-DOS BASIC autostart loader (BOOT.B).
-37    805F              ; Starts TR-DOS, loads the test binary to 8000h and executes it.
-38    805F              ; -------------------------------------------------------------------------
-39    805F                      ORG $B000
-40    B000              CLEAR       EQU $FD
-41    B000              LOAD        EQU $EF
-42    B000              CODE        EQU $AF
-43    B000              REM         EQU $EA
-44    B000              RANDOMIZE   EQU $F9
-45    B000              USR         EQU $C0
-46    B000              OUT_CMD     EQU $DF
-47    B000
-48    B000              basic_loader:
-49    B000 00 0A                DB      0,10
-50    B002 20 00                DW      l10_len
-51    B004 DF 32 33 39  l10:    DB      OUT_CMD, "239", $0E, $00, $00, $EF, $00, $00, ",", "1", $0E, $00, $00, $01, $00, $00, ":", CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
-51    B008 0E 00 00 EF
-51    B00C 00 00 2C 31
-51    B010 0E 00 00 01
-51    B014 00 00 3A FD
-51    B018 33 32 37 36
-51    B01C 37 0E 00 00
-51    B020 7F FF 00 0D
-52    B024              l10_len EQU     $-l10
-53    B024
-54    B024 00 14                DB      0,20
-55    B026 2B 00                DW      l20_len
-56    B028 F9 C0 31 35  l20:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
-56    B02C 36 31 39 0E
-56    B030 00 00
-57    B032 03 3D                DW      15619
-58    B034 00 3A EA 3A          DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768", $0D
-58    B038 4C 4F 41 44
-58    B03C 20 22 53 50
-58    B040 4E 45 54 54
-58    B044 53 54 22 20
-58    B048 43 4F 44 45
-58    B04C 20 33 32 37
-58    B050 36 38 0D
-59    B053              l20_len EQU     $-l20
-60    B053
-61    B053 00 1E                DB      0,30
-62    B055 0D 00                DW      l30_len
-63    B057 F9 C0 33 32  l30:    DB      RANDOMIZE, USR, "32768", $0E, $00, $00
-63    B05B 37 36 38 0E
-63    B05F 00 00
-64    B061 00 80                DW      32768
-65    B063 0D                   DB      $0D
-66    B064              l30_len EQU     $-l30
-67    B064
-68    B064 80                   DB      $80
-69    B065              basic_loader_end:
-70    B065
-71    B065                      SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
-72    B065                      SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,ProgramEnd-$8000
-73    B065
+36    805F              ; -------------------------------------------------------------------------
+37    805F              ; TR-DOS BASIC autostart loader.
+38    805F              ; Copied from the working Project138 loader:
+39    805F              ;   - BASIC program is assembled at 6000h (not B000h)
+40    805F              ;   - first line is CLEAR 32767 only
+41    805F              ;   - lines 20 and 30 use the same tokenized numeric format
+42    805F              ; -------------------------------------------------------------------------
+43    805F                      ORG     $6000
+44    6000              CLEAR       EQU $FD
+45    6000              LOAD        EQU $EF
+46    6000              CODE        EQU $AF
+47    6000              REM         EQU $EA
+48    6000              RANDOMIZE   EQU $F9
+49    6000              USR         EQU $C0
+50    6000
+51    6000              basic_loader:
+52    6000 00 0A                DB      0,10
+53    6002 0D 00                DW      l10_len
+54    6004 FD 33 32 37  l10:    DB      CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+54    6008 36 37 0E 00
+54    600C 00 7F FF 00
+54    6010 0D
+55    6011              l10_len EQU     $-l10
+56    6011
+57    6011 00 14                DB      0,20
+58    6013 2B 00                DW      l20_len
+59    6015 F9 C0 31 35  l20:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
+59    6019 36 31 39 0E
+59    601D 00 00
+60    601F 03 3D                DW      15619
+61    6021 00 3A EA 3A          DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768", $0D
+61    6025 4C 4F 41 44
+61    6029 20 22 53 50
+61    602D 4E 45 54 54
+61    6031 53 54 22 20
+61    6035 43 4F 44 45
+61    6039 20 33 32 37
+61    603D 36 38 0D
+62    6040              l20_len EQU     $-l20
+63    6040
+64    6040 00 1E                DB      0,30
+65    6042 0D 00                DW      l30_len
+66    6044 F9 C0 33 32  l30:    DB      RANDOMIZE, USR, "32768", $0E, $00, $00
+66    6048 37 36 38 0E
+66    604C 00 00
+67    604E 00 80                DW      32768
+68    6050 0D                   DB      $0D
+69    6051              l30_len EQU     $-l30
+70    6051
+71    6051 80                   DB      $80
+72    6052              basic_loader_end:
+73    6052
+74    6052                      SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
+75    6052                      SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,ProgramEnd-$8000
+76    6052
 # file closed: SPECTRANET_TEST.asm
