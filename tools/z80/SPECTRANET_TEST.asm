@@ -335,6 +335,201 @@ UDP_RESPONSE_READY:
         ld hl,MSG_UDP_CLOSE
         call EFPRINT
 
+        ; Open two UDP sockets concurrently. Socket 0 uses TX/RX pages 44h/46h;
+        ; socket 1 uses pages 45h/47h. Distinct local ports identify each peer.
+        ld a,$02
+        ld ($1400),a            ; S0 UDP
+        ld a,$C3
+        ld ($1404),a            ; S0 local port 50000
+        ld a,$50
+        ld ($1405),a
+        ld a,$01
+        ld ($1401),a            ; S0 OPEN
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_MULTI_OPEN
+
+        ld a,$02
+        ld ($1500),a            ; S1 UDP
+        ld a,$C3
+        ld ($1504),a            ; S1 local port 50003
+        ld a,$53
+        ld ($1505),a
+        ld a,$01
+        ld ($1501),a            ; S1 OPEN
+        ld a,($1503)
+        cp $22
+        jp nz,FAIL_MULTI_OPEN
+
+        ; Both sockets target the same UDP echo server.
+        ld a,$7F
+        ld ($140C),a
+        ld ($150C),a
+        xor a
+        ld ($140D),a
+        ld ($140E),a
+        ld ($150D),a
+        ld ($150E),a
+        ld a,$01
+        ld ($140F),a
+        ld ($150F),a
+        ld a,$C3
+        ld ($1410),a
+        ld ($1510),a
+        ld a,$52
+        ld ($1411),a
+        ld ($1511),a
+
+        ; Socket 0 TX buffer is page 44h.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld a,'P'
+        ld ($2000),a
+        ld a,'I'
+        ld ($2001),a
+        ld a,'N'
+        ld ($2002),a
+        ld a,'G'
+        ld ($2003),a
+        xor a
+        ld ($1424),a
+        ld a,$04
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; S0 SEND
+
+        ; Socket 1 TX buffer is page 45h.
+        ld a,$45
+        ld bc,$013B
+        out (c),a
+        ld a,'P'
+        ld ($2000),a
+        ld a,'I'
+        ld ($2001),a
+        ld a,'N'
+        ld ($2002),a
+        ld a,'G'
+        ld ($2003),a
+        xor a
+        ld ($1524),a
+        ld a,$04
+        ld ($1525),a
+        ld a,$20
+        ld ($1501),a            ; S1 SEND
+
+        ; Wait for SEND_OK on both sockets.
+        ld b,100
+WAIT_MULTI_SEND:
+        ld a,($1402)
+        and $10
+        jp z,MULTI_SEND_S0_PENDING
+        ld a,($1502)
+        and $10
+        jp nz,MULTI_SEND_COMPLETE
+MULTI_SEND_S0_PENDING:
+        call WAIT_TICK
+        djnz WAIT_MULTI_SEND
+        jp FAIL_MULTI_SEND
+
+MULTI_SEND_COMPLETE:
+        ; Wait until both sockets have at least 12 RX bytes (8-byte header + PONG).
+        ld b,100
+WAIT_MULTI_RX:
+        ld a,($1426)
+        or a
+        jp nz,MULTI_RX_S0_READY
+        ld a,($1427)
+        cp 12
+        jp nc,MULTI_RX_S0_READY
+        jp MULTI_RX_S1_CHECK
+MULTI_RX_S0_READY:
+        ld a,($1526)
+        or a
+        jp nz,MULTI_RX_BOTH_READY
+        ld a,($1527)
+        cp 12
+        jp nc,MULTI_RX_BOTH_READY
+MULTI_RX_S1_CHECK:
+        call WAIT_TICK
+        djnz WAIT_MULTI_RX
+        jp FAIL_MULTI_RX
+
+MULTI_RX_BOTH_READY:
+        ; Verify socket 0 received its own datagram on RX page 46h.
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp $7F
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2007)
+        cp $04
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2008)
+        cp 'P'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2009)
+        cp 'O'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($200A)
+        cp 'N'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($200B)
+        cp 'G'
+        jp nz,FAIL_MULTI_DATA
+
+        ; Verify socket 1 received its own datagram on RX page 47h.
+        ld a,$47
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp $7F
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2007)
+        cp $04
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2008)
+        cp 'P'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2009)
+        cp 'O'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($200A)
+        cp 'N'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($200B)
+        cp 'G'
+        jp nz,FAIL_MULTI_DATA
+
+        ld hl,MSG_MULTI
+        call EFPRINT
+
+        ; Consume each socket's complete UDP frame and close both sockets.
+        xor a
+        ld ($1428),a
+        ld a,$0C
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; S0 RECV
+        xor a
+        ld ($1528),a
+        ld a,$0C
+        ld ($1529),a
+        ld a,$40
+        ld ($1501),a            ; S1 RECV
+        ld a,$10
+        ld ($1401),a            ; S0 CLOSE
+        ld ($1501),a            ; S1 CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_MULTI_CLOSE
+        ld a,($1503)
+        or a
+        jp nz,FAIL_MULTI_CLOSE
+        ld hl,MSG_MULTI_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -374,6 +569,28 @@ FAIL_UDP_DATA:
         jp UDP_NETWORK_FAIL
 FAIL_UDP_CLOSE:
         ld hl,ERR_UDP_CLOSE
+        jp REPORT_FAIL
+FAIL_MULTI_OPEN:
+        ld hl,ERR_MULTI_OPEN
+        jp MULTI_NETWORK_FAIL
+FAIL_MULTI_SEND:
+        ld hl,ERR_MULTI_SEND
+        jp MULTI_NETWORK_FAIL
+FAIL_MULTI_RX:
+        ld hl,ERR_MULTI_RX
+        jp MULTI_NETWORK_FAIL
+FAIL_MULTI_DATA:
+        ld hl,ERR_MULTI_DATA
+        jp MULTI_NETWORK_FAIL
+FAIL_MULTI_CLOSE:
+        ld hl,ERR_MULTI_CLOSE
+        jp REPORT_FAIL
+MULTI_NETWORK_FAIL:
+        push hl
+        ld a,$10
+        ld ($1401),a
+        ld ($1501),a
+        pop hl
         jp REPORT_FAIL
 UDP_NETWORK_FAIL:
         push hl
@@ -455,6 +672,10 @@ MSG_UDP_RECV:
         db "W5100 UDP RECEIVE PONG / HEADER: OK",13,10,0
 MSG_UDP_CLOSE:
         db "W5100 UDP SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_MULTI:
+        db "W5100 TWO UDP SOCKETS / ISOLATED RX BUFFERS: OK",13,10,0
+MSG_MULTI_CLOSE:
+        db "W5100 TWO UDP SOCKETS CLOSE: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -490,6 +711,16 @@ ERR_UDP_DATA:
         db "FAIL: UDP RESPONSE IS NOT PONG",13,10,0
 ERR_UDP_CLOSE:
         db "FAIL: UDP SOCKET CLOSE / CLOSED",13,10,0
+ERR_MULTI_OPEN:
+        db "FAIL: OPEN TWO UDP SOCKETS",13,10,0
+ERR_MULTI_SEND:
+        db "FAIL: SEND ON TWO UDP SOCKETS",13,10,0
+ERR_MULTI_RX:
+        db "FAIL: RECEIVE ON TWO UDP SOCKETS",13,10,0
+ERR_MULTI_DATA:
+        db "FAIL: UDP SOCKET BUFFER ISOLATION",13,10,0
+ERR_MULTI_CLOSE:
+        db "FAIL: CLOSE TWO UDP SOCKETS",13,10,0
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
