@@ -157,6 +157,8 @@ void wm(unsigned addr, unsigned char val)
       divmmc_beta_mem_write_count < 2048;
    const bool trace_postload_write = divmmc_postload_mem_trace_active &&
       divmmc_postload_mem_write_count < 1024;
+   if (spectranet_mem_write(addr, val))
+      return;
    if (isa_vga_adapter_mem_write(addr, val)) {
       if (trace_beta_write)
          DIVMMC_LOG("[DIVMMC] BETA-MEM W N=%u PC=%04X ADDR=%04X VALUE=%02X TARGET=VGA\n",
