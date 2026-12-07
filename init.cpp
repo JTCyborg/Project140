@@ -130,7 +130,6 @@ void init_all(int argc, char **argv)
    video_permanent_tables();
    init_ie_help();
    load_config(config);
-   spectranet_init(ininame);
    const bool isa_vga_enabled = GetPrivateProfileInt("ISA_VGA", "Enabled", 1, ininame) != 0;
    isa_vga_adapter_set_present(isa_vga_enabled);
    printf("ISA VGA adapter: %s ([ISA_VGA] Enabled)\n", isa_vga_enabled ? "enabled" : "disabled");
@@ -203,6 +202,11 @@ void init_all(int argc, char **argv)
        GetPrivateProfileInt("DEBUG", "PortEFMainEnabled", 0, ininame) != 0);
    port_ef_log_set_enabled(1,
        GetPrivateProfileInt("DEBUG", "PortEFNeoGSEnabled", 0, ininame) != 0);
+
+   // Initialize Spectranet after port #EF logging is configured so its
+   // startup diagnostics are captured in spectrum_out.txt.
+   spectranet_init(ininame);
+   spectranet_reset();
 
    if (load_errors) {
       int code = MessageBox(wnd, "Some files, specified in\r\ncommand line, failed to load\r\n\r\nContinue emulation?", "File loading error", MB_YESNO | MB_ICONWARNING);
