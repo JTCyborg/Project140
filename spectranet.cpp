@@ -84,6 +84,7 @@ namespace
     };
 
     static bool g_enabled = false;
+    static bool g_network_enabled = true;
     static bool g_winsock_started = false;
     static bool g_socket_handles_initialized = false;
     static unsigned char g_page_a = 0;
@@ -796,12 +797,22 @@ namespace
 
         if (page == 0x40)
         {
+            if (!g_network_enabled)
+            {
+                value = 0xFF;
+                return true;
+            }
             value = w5100_read(offset);
             return true;
         }
 
         if (page >= W5100_BUFFER_PAGE_FIRST && page <= W5100_BUFFER_PAGE_LAST)
         {
+            if (!g_network_enabled)
+            {
+                value = 0xFF;
+                return true;
+            }
             value = g_w5100_buffers[
                 (unsigned)(page - W5100_BUFFER_PAGE_FIRST) * PAGE_SIZE + offset];
             return true;
@@ -830,13 +841,15 @@ namespace
 
         if (page == 0x40)
         {
-            w5100_write(offset, value);
+            if (g_network_enabled)
+                w5100_write(offset, value);
             return true;
         }
 
         if (page >= W5100_BUFFER_PAGE_FIRST && page <= W5100_BUFFER_PAGE_LAST)
         {
-            g_w5100_buffers[
+            if (g_network_enabled)
+                g_w5100_buffers[
                 (unsigned)(page - W5100_BUFFER_PAGE_FIRST) * PAGE_SIZE + offset] = value;
             return true;
         }
@@ -888,15 +901,8 @@ void spectranet_init(const char* ini_path)
     if (!g_enabled)
         return;
 
-    WSADATA data;
-    const int wsa_result = WSAStartup(MAKEWORD(2, 2), &data);
-    if (wsa_result != 0)
-    {
-        printf("Spectranet: WSAStartup failed (%d), networking disabled\n", wsa_result);
-        g_enabled = false;
-        return;
-    }
-    g_winsock_started = true;
+    g_network_enabled = GetPrivateProfileIntA("SPECTRANET", "NetworkEnabled", 1,
+        ini_path) != 0;
 
     char chip_name[64] = "SST39SF010A";
     GetPrivateProfileStringA("SPECTRANET", "FlashChip", "SST39SF010A",
@@ -926,7 +932,25 @@ void spectranet_init(const char* ini_path)
     printf("Spectranet: Flash model %s\n",
         g_flash_chip == FLASH_CHIP_SST_39SF010A ? "SST39SF010A (4 KiB sectors)" :
         "AM29F010 (16 KiB sectors)");
-    printf("Spectranet: W5100 network emulation enabled (Winsock 2.2)\n");
+
+    if (g_network_enabled)
+    {
+        WSADATA data;
+        const int wsa_result = WSAStartup(MAKEWORD(2, 2), &data);
+        if (wsa_result != 0)
+        {
+            printf("Spectranet: WSAStartup failed (%d), network card disconnected\\n",
+                wsa_result);
+            g_network_enabled = false;
+        }
+        else
+        {
+            g_winsock_started = true;
+            printf("Spectranet: W5100 network card connected (Winsock 2.2)\\n");
+        }
+    }
+    else
+        printf("Spectranet: W5100 network card disconnected by configuration\\n");
 }
 
 void spectranet_reset()
@@ -1024,7 +1048,7 @@ void spectranet_retn(unsigned return_address)
 
 void spectranet_service()
 {
-    if (!g_enabled || !g_winsock_started)
+    if (!g_enabled || !g_network_enabled || !g_winsock_started)
         return;
     for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
         w5100_service_socket(i);
