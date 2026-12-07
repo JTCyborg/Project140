@@ -290,13 +290,13 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
       if (trace_pc == 0x00D5 &&
           ((cpu->bc16 & 0x0FFF) == 0x0FFF || cpu->bc16 == 1 || cpu->bc16 == 0))
       {
-         printf("[SPECTRANET] RESET-DELAY BC=%04X AF=%04X IX=%04X PC=%04X\\r\\n",
+         printf("[SPECTRANET] RESET-DELAY BC=%04X AF=%04X IX=%04X PC=%04X\r\n",
             cpu->bc16, cpu->af & 0xFFFF, cpu->ix & 0xFFFF, trace_pc);
          fflush(stdout);
       }
       if (trace_pc == 0x00D6)
       {
-         printf("[SPECTRANET] RESET-DELAY-EXIT BC=%04X AF=%04X IX=%04X\\r\\n",
+         printf("[SPECTRANET] RESET-DELAY-EXIT BC=%04X AF=%04X IX=%04X\r\n",
             cpu->bc16, cpu->af & 0xFFFF, cpu->ix & 0xFFFF);
          fflush(stdout);
       }
