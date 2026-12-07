@@ -27,7 +27,7 @@ namespace
 
         printf("%s", buffer);
         for (const unsigned char* p = (const unsigned char*)buffer; *p; ++p)
-            out(0x00EF, *p);
+            log_port_ef(*p, 0);
     }
 
     enum
