@@ -1,5 +1,8 @@
 #include "std.h"
 
+#include <stdarg.h>
+#include <stdio.h>
+
 #include "emul.h"
 #include "vars.h"
 #include "debug.h"
