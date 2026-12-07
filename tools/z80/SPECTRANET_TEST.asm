@@ -9,6 +9,7 @@
 ;   4. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
 ;   5. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
 ;   6. External TCP connect, HTTP request, and response from example.com.
+;   7. Two simultaneous TCP connections on independent W5100 sockets.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
@@ -532,6 +533,98 @@ TCP_REPLY_READY:
         ld hl,MSG_TCP_CLOSE
         call EFPRINT
 
+        ; Open two TCP sockets to the same external endpoint before waiting
+        ; for either connection. This checks that socket state and completion
+        ; polling are independent across W5100 socket 0 and socket 1.
+        ld a,$01
+        ld ($1400),a            ; S0 TCP
+        ld a,$C0
+        ld ($1404),a            ; S0 local port C002h
+        ld a,$02
+        ld ($1405),a
+        ld a,(TCP_IP)
+        ld ($140C),a
+        ld a,(TCP_IP+1)
+        ld ($140D),a
+        ld a,(TCP_IP+2)
+        ld ($140E),a
+        ld a,(TCP_IP+3)
+        ld ($140F),a
+        xor a
+        ld ($1410),a
+        ld a,80
+        ld ($1411),a
+
+        ld a,$01
+        ld ($1500),a            ; S1 TCP
+        ld a,$C0
+        ld ($1504),a            ; S1 local port C003h
+        ld a,$03
+        ld ($1505),a
+        ld a,(TCP_IP)
+        ld ($150C),a
+        ld a,(TCP_IP+1)
+        ld ($150D),a
+        ld a,(TCP_IP+2)
+        ld ($150E),a
+        ld a,(TCP_IP+3)
+        ld ($150F),a
+        xor a
+        ld ($1510),a
+        ld a,80
+        ld ($1511),a
+
+        ld a,$01
+        ld ($1401),a            ; S0 OPEN
+        ld a,($1403)
+        cp $13
+        jp nz,FAIL_MULTI_OPEN
+        ld a,$01
+        ld ($1501),a            ; S1 OPEN
+        ld a,($1503)
+        cp $13
+        jp nz,FAIL_MULTI_OPEN
+
+        ld a,$04
+        ld ($1401),a            ; S0 CONNECT
+        ld a,$04
+        ld ($1501),a            ; S1 CONNECT
+
+        ld b,250
+WAIT_MULTI_CONNECT:
+        ld a,($1403)
+        cp $17
+        jr nz,CHECK_MULTI_TIMEOUT
+        ld a,($1503)
+        cp $17
+        jr z,MULTI_CONNECTED
+CHECK_MULTI_TIMEOUT:
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_MULTI_CONNECT
+        ld a,($1502)
+        and $08
+        jp nz,FAIL_MULTI_CONNECT
+        call WAIT_TICK
+        djnz WAIT_MULTI_CONNECT
+        jp FAIL_MULTI_CONNECT
+
+MULTI_CONNECTED:
+        ld hl,MSG_MULTI_CONNECT
+        call EFPRINT
+        ld a,$10
+        ld ($1401),a            ; S0 CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_MULTI_CLOSE
+        ld a,$10
+        ld ($1501),a            ; S1 CLOSE
+        ld a,($1503)
+        or a
+        jp nz,FAIL_MULTI_CLOSE
+        ld hl,MSG_MULTI_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -605,6 +698,15 @@ FAIL_TCP_DATA:
 FAIL_TCP_CLOSE:
         ld hl,ERR_TCP_CLOSE
         jp REPORT_FAIL
+FAIL_MULTI_OPEN:
+        ld hl,ERR_MULTI_OPEN
+        jp REPORT_FAIL
+FAIL_MULTI_CONNECT:
+        ld hl,ERR_MULTI_CONNECT
+        jp REPORT_FAIL
+FAIL_MULTI_CLOSE:
+        ld hl,ERR_MULTI_CLOSE
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -672,6 +774,10 @@ MSG_TCP_RECV:
         db "W5100 EXTERNAL TCP HTTP RESPONSE: OK",13,10,0
 MSG_TCP_CLOSE:
         db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_MULTI_CONNECT:
+        db "W5100 TWO SIMULTANEOUS TCP SOCKETS: CONNECTED",13,10,0
+MSG_MULTI_CLOSE:
+        db "W5100 TWO TCP SOCKETS: CLOSED",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -721,6 +827,12 @@ ERR_TCP_DATA:
         db "FAIL: EXTERNAL TCP HTTP RESPONSE DATA",13,10,0
 ERR_TCP_CLOSE:
         db "FAIL: W5100 TCP SOCKET CLOSE / CLOSED",13,10,0
+ERR_MULTI_OPEN:
+        db "FAIL: TWO TCP SOCKET OPEN",13,10,0
+ERR_MULTI_CONNECT:
+        db "FAIL: TWO SIMULTANEOUS TCP CONNECTIONS",13,10,0
+ERR_MULTI_CLOSE:
+        db "FAIL: TWO TCP SOCKET CLOSE",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
