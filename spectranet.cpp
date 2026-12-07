@@ -1,8 +1,7 @@
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <mstcpip.h>
-
 #include "std.h"
+
+#include <mstcpip.h>
+#include <ws2tcpip.h>
 #include "emul.h"
 #include "spectranet.h"
 #include <stdarg.h>
