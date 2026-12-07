@@ -72,9 +72,9 @@ namespace
         SN_SR_CLOSE_WAIT = 0x1C,
         SN_SR_UDP = 0x22,
         SN_SR_IPRAW = 0x32,
-        SN_SR_MACRAW = 0x42
+        SN_SR_MACRAW = 0x42,
 
-        // Winsock shutdown() direction constants; use the documented SD_SEND value.
+        // Winsock shutdown() direction constant; SD_SEND is 1.
         SOCKET_SHUTDOWN_SEND = 1
     };
 
