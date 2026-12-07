@@ -708,7 +708,7 @@ namespace
 
     static void flash_write(unsigned address, unsigned char value)
     {
-        if (value == 0xF0)
+        if (value == 0xF0 && g_flash_command != FLASH_CMD_PROGRAM)
         {
             flash_reset_command();
             return;
