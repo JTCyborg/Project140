@@ -34,7 +34,8 @@ def inspect(path: Path) -> int:
         print("[ERROR] Flash image must be exactly 128 KiB.")
         return 2
 
-    modules = []
+    signatures = []
+    executable = []
     print("[MODULES] R1002.1 F_initroms scan: pages 02-1E")
     for page in range(MODULE_FIRST, MODULE_LAST_EXCLUSIVE):
         start = page * PAGE_SIZE
@@ -43,10 +44,17 @@ def inspect(path: Path) -> int:
             rom_id = header[1]
             init_vector = header[2] | (header[3] << 8)
             mount_vector = header[4] | (header[5] << 8)
-            modules.append((page, rom_id, init_vector, mount_vector))
+            module_name = {0xFA: "TNFS", 0xFE: "CONFIG"}.get(rom_id, "unknown")
+            signatures.append((page, rom_id, init_vector, mount_vector))
+            if (init_vector >> 8) != 0xFF:
+                executable.append((page, rom_id, init_vector))
+                init_state = "INIT WILL BE CALLED"
+            else:
+                init_state = "no init vector (not called)"
             print(
-                f"  page {page:02X}: SIGNATURE AA, ID={rom_id:02X}, "
-                f"INIT={init_vector:04X}, MOUNT={mount_vector:04X}"
+                f"  page {page:02X}: SIGNATURE AA, ID={rom_id:02X} "
+                f"({module_name}), INIT={init_vector:04X}, "
+                f"MOUNT={mount_vector:04X} - {init_state}"
             )
         elif all(value == 0xFF for value in header):
             print(f"  page {page:02X}: erased")
@@ -56,10 +64,14 @@ def inspect(path: Path) -> int:
                 f"(header={header.hex(' ').upper()})"
             )
 
-    if not modules:
-        print("[RESULT] No executable ROM modules found in pages 02-1E.")
+    tnfs_pages = [page for page, rom_id, _ in executable if rom_id == 0xFA]
+    if tnfs_pages:
+        print(f"[RESULT] TNFS module found; init vector present on page(s): "
+              f"{', '.join(f'{page:02X}' for page in tnfs_pages)}.")
+    elif executable:
+        print(f"[RESULT] {len(executable)} executable module(s), but no TNFS module found.")
     else:
-        print(f"[RESULT] {len(modules)} executable module(s) found.")
+        print("[RESULT] No executable ROM modules found in pages 02-1E.")
 
     config_start = CONFIG_PAGE * PAGE_SIZE
     config = image[config_start:config_start + PAGE_SIZE]
@@ -78,13 +90,13 @@ def inspect(path: Path) -> int:
 
     if flags == 0xFF:
         print("[WARNING] Config page is erased: INIT_STATICIP is set, and the")
-        print("          static network fields are all FF. This is not a DHCP config.")
+        print("          static network fields are all FF. DHCP will NOT be requested.")
     elif flags & 1:
         print("[INFO] Firmware is configured for static addressing.")
     else:
         print("[INFO] Firmware is configured to request DHCP.")
 
-    if not modules:
+    if not tnfs_pages:
         return 1
     return 0
 
