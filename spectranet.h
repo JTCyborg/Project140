@@ -14,3 +14,4 @@ bool spectranet_mem_write(unsigned address, unsigned char value);
 bool spectranet_port_read(unsigned port, unsigned char& value);
 bool spectranet_port_write(unsigned port, unsigned char value);
 bool spectranet_is_enabled();
+bool spectranet_irq_pending();
