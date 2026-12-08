@@ -6,6 +6,7 @@ void spectranet_init(const char* ini_path);
 void spectranet_reset();
 void spectranet_service();
 bool spectranet_m1_trap(unsigned address);
+bool spectranet_take_pagein();
 bool spectranet_take_pageout();
 void spectranet_retn(unsigned return_address);
 void spectranet_done();

@@ -139,6 +139,7 @@ namespace
     static bool g_trap_in_nmi = false;
     static bool g_trap_skip_once = false;
     static bool g_exec_status_clear_pending = false;
+    static bool g_pagein_pending = false;
     static bool g_pageout_pending = false;
 
     enum flash_chip_type
@@ -1538,6 +1539,7 @@ void spectranet_init(const char* ini_path)
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
     g_exec_status_clear_pending = false;
+    g_pagein_pending = false;
     g_pageout_pending = false;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
@@ -1622,6 +1624,7 @@ void spectranet_reset()
     g_trap_in_nmi = false;
     g_trap_skip_once = false;
     g_exec_status_clear_pending = false;
+    g_pagein_pending = false;
     g_pageout_pending = false;
     flash_reset_command();
     w5100_reset();
@@ -1647,7 +1650,7 @@ bool spectranet_m1_trap(unsigned address)
     // RETN to 007C pages the Spectranet ROM out and resumes the Spectrum ROM.
     if ((g_control & 0x01) && address == 0x007C)
     {
-        g_control &= (unsigned char)~0x01;
+        g_control &= (unsigned char)~0x05; // PAGEIN + CALLTRAP
         g_control |= 0x02;
         g_exec_status_clear_pending = true;
         g_pageout_pending = true;
@@ -1655,13 +1658,15 @@ bool spectranet_m1_trap(unsigned address)
         return false;
     }
 
-    // The fixed CALL trap pages the interface back in for calls to 3FF8-3FFF.
+    // The fixed CALL trap only pages the ROM in. The opcode at the trapped
+    // address (HLCALL/IXCALL or the page-in RET stub) must execute normally;
+    // this is not a Z80 NMI and must not enter the programmable-trap handler.
     if (!(g_control & 0x01) && address >= 0x3FF8 && address <= 0x3FFF)
     {
         g_control |= 0x05; // PAGEIN + CALLTRAP status
-        g_trap_in_nmi = true;
+        g_pagein_pending = true;
         log_memory_map("CALL-TRAP-PAGEIN", address);
-        return true;
+        return false;
     }
 
     if (!(g_control & 0x08) || !g_trap_valid)
@@ -1683,9 +1688,17 @@ bool spectranet_m1_trap(unsigned address)
     return true;
 }
 
+bool spectranet_take_pagein()
+{
+    const bool pending = g_pagein_pending;
+    g_pagein_pending = false;
+    return pending;
+}
+
 bool spectranet_take_pageout()
 {
     const bool pending = g_pageout_pending;
+    g_pagein_pending = false;
     g_pageout_pending = false;
     return pending;
 }
@@ -1696,11 +1709,6 @@ void spectranet_retn(unsigned return_address)
         return;
 
     g_trap_in_nmi = false;
-    if (g_control & 0x04)
-    {
-        g_control &= (unsigned char)~0x04;
-        return;
-    }
     g_control &= (unsigned char)~0x02;
     if ((return_address & 0xFFFF) == g_trap_address)
         g_trap_skip_once = true;

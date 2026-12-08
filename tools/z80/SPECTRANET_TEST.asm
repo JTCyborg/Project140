@@ -25,6 +25,17 @@ START:
         ld hl,MSG
         call EFPRINT
 
+        ; Exercise the original R1002.1 upper-entry dispatch while PAGEIN is
+        ; off. These calls must page the ROM in, execute the dispatcher, and
+        ; return through the hardware PAGEOUT trap without entering the NMI menu.
+        ld hl,$3E30            ; original CLEAR42 jump-table entry
+        call $3FFA             ; HLCALL
+        ld hl,MSG_ROM_API_SCREEN
+        ld ix,$3E2D            ; original PRINT42 jump-table entry
+        call $3FFD             ; IXCALL (HL remains the string pointer)
+        ld hl,MSG_ROM_API
+        call EFPRINT
+
         ; Enable the Spectranet memory overlay before accessing 1000h/2000h.
         ; The test program runs at 8000h, outside the overlay, so it can safely
         ; keep executing while the lower 16 KiB is mapped to Spectranet.
@@ -2324,6 +2335,10 @@ EFPRINT:
 
 MSG:
         db 13,10,"PROJECT140 SPECTRANET TEST START",13,10,0
+MSG_ROM_API_SCREEN:
+        db "ORIGINAL SPECTRANET ROM API DISPATCH OK",13,10,0
+MSG_ROM_API:
+        db "ORIGINAL ROM HLCALL / IXCALL DISPATCH: OK",13,10,0
 MSG_PAGE_A:
         db "PAGE A BUFFER MAP: OK",13,10,0
 MSG_PAGE_B:

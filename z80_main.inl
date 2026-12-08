@@ -258,6 +258,16 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
          cpu->nmi_in_progress = true;
          ::m_nmi(RM_NOCHANGE);
       }
+      // The fixed CALL trap pages the overlay in without an NMI. Rebuild
+      // the bank map before fetching the opcode at 3FF8-3FFF.
+      if (spectranet_take_pagein())
+      {
+         set_banks();
+         printf("[SPECTRANET] PAGEIN CALL-TRAP PC=%04X BANK0=%08lX FLAGS=%08lX\\r\\n",
+            cpu->pc & 0xFFFF, (unsigned long)(bankr[0] - memory),
+            (unsigned long)comp.flags);
+         fflush(stdout);
+      }
       // PAGEOUT removes the Spectranet overlay before the opcode at 007C
       // is fetched. Rebuild the emulator bank map in this same M1 cycle.
       if (spectranet_take_pageout())
