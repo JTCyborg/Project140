@@ -290,7 +290,12 @@ try {
                             $requested = [int]$payload[1] -bor ([int]$payload[2] -shl 8)
                             $countLimit = [Math]::Min($requested, 1000)
                             $buffer = [byte[]]::new($countLimit)
-                            $count = $session.Files[$handle].Read($buffer, 0, $countLimit)
+                            $count = 0
+                            while ($count -lt $countLimit) {
+                                $readNow = $session.Files[$handle].Read($buffer, $count, $countLimit - $count)
+                                if ($readNow -le 0) { break }
+                                $count += $readNow
+                            }
                             if ($count -eq 0) {
                                 $response = New-TnfsResponse $sessionId $sequence $command 0x21
                             }
