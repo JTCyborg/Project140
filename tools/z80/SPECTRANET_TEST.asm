@@ -3180,8 +3180,27 @@ TNFS_PUBLIC_FILE_TEST:
         ld de,TNFS_FILE_BUFFER
         ld hl,$3EC9                 ; original TNFS READ vector
         call $3FFA                  ; HLCALL
-        jp c,TNFS_FILE_READ_FAIL_CLOSE
+        jp nc,TNFS_FILE_READ_RETURNED
 
+        ; If READ reports a TNFS/network error, print its error code in A.
+        push af
+        ld a,'E'
+        out ($EF),a
+        ld a,'R'
+        out ($EF),a
+        ld a,'R'
+        out ($EF),a
+        ld a,'='
+        out ($EF),a
+        pop af
+        call EFHEXBYTE
+        ld a,13
+        out ($EF),a
+        ld a,10
+        out ($EF),a
+        jp TNFS_FILE_READ_FAIL_CLOSE
+
+TNFS_FILE_READ_RETURNED:
         ; Report the actual byte count and first eight payload bytes before
         ; validating them. This distinguishes a short read from bad data.
         push bc
