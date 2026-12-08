@@ -1885,9 +1885,200 @@ Z80_IRQ_ACCEPTED:
         ld a,($1403)
         or a
         jp nz,FAIL_Z80_IRQ_CLOSE
-        ld hl,MSG_Z80_IRQ
+        ld hl,MSG_Z80_TIMEOUT_IRQ
         call EFPRINT
 
+        ; Reuse the same IM2 handler to validate each TCP socket interrupt
+        ; source on a real outbound connection. The ISR W1C-acknowledges each
+        ; cause and records it in a separate counter.
+        xor a
+        ld (IRQ_CON_COUNT),a
+        ld (IRQ_DISCON_COUNT),a
+        ld (IRQ_RECV_COUNT),a
+        ld (IRQ_SENDOK_COUNT),a
+        ld ($1402),a            ; clear stale S0 causes
+        ld a,$01
+        ld ($1016),a            ; enable S0 interrupt output
+        ld a,$01
+        ld ($1400),a            ; TCP
+        ld a,$C3
+        ld ($1404),a
+        ld a,$65
+        ld ($1405),a            ; local port C365h
+        ld a,(TCP_IP)
+        ld ($140C),a
+        ld a,(TCP_IP+1)
+        ld ($140D),a
+        ld a,(TCP_IP+2)
+        ld ($140E),a
+        ld a,(TCP_IP+3)
+        ld ($140F),a
+        xor a
+        ld ($1410),a
+        ld a,80
+        ld ($1411),a            ; example.com HTTP
+        ld a,$01
+        ld ($1401),a            ; OPEN
+        ld a,($1403)
+        cp $13
+        jp nz,FAIL_Z80_IRQ_TCP_OPEN
+        ld a,$04
+        ld ($1401),a            ; CONNECT
+        ei
+
+        ld b,250
+WAIT_Z80_TCP_CON:
+        ld a,(IRQ_CON_COUNT)
+        or a
+        jr nz,Z80_TCP_CON_OK
+        call WAIT_TICK
+        djnz WAIT_Z80_TCP_CON
+        jp FAIL_Z80_IRQ_TCP_CON
+Z80_TCP_CON_OK:
+        ; Send a small self-contained HTTP request.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,TCP_IRQ_REQUEST
+        ld de,$2000
+        ld bc,TCP_IRQ_REQUEST_END-TCP_IRQ_REQUEST
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,TCP_IRQ_REQUEST_END-TCP_IRQ_REQUEST
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; SEND
+
+        ld b,150
+WAIT_Z80_TCP_SEND:
+        ld a,(IRQ_SENDOK_COUNT)
+        or a
+        jr nz,Z80_TCP_SEND_OK
+        call WAIT_TICK
+        djnz WAIT_Z80_TCP_SEND
+        jp FAIL_Z80_IRQ_TCP_SEND
+Z80_TCP_SEND_OK:
+        ld b,250
+WAIT_Z80_TCP_RECV:
+        ld a,(IRQ_RECV_COUNT)
+        or a
+        jr nz,Z80_TCP_RECV_OK
+        call WAIT_TICK
+        djnz WAIT_Z80_TCP_RECV
+        jp FAIL_Z80_IRQ_TCP_RECV
+Z80_TCP_RECV_OK:
+        ld b,250
+WAIT_Z80_TCP_DISCON:
+        ld a,(IRQ_DISCON_COUNT)
+        or a
+        jr nz,Z80_TCP_DISCON_OK
+        call WAIT_TICK
+        djnz WAIT_Z80_TCP_DISCON
+        jp FAIL_Z80_IRQ_TCP_DISCON
+Z80_TCP_DISCON_OK:
+        di
+        xor a
+        ld ($1016),a            ; mask while checking acknowledged causes
+        ld a,(IRQ_CON_COUNT)
+        or a
+        jp z,FAIL_Z80_IRQ_TCP_CON
+        ld a,(IRQ_SENDOK_COUNT)
+        or a
+        jp z,FAIL_Z80_IRQ_TCP_SEND
+        ld a,(IRQ_RECV_COUNT)
+        or a
+        jp z,FAIL_Z80_IRQ_TCP_RECV
+        ld a,(IRQ_DISCON_COUNT)
+        or a
+        jp z,FAIL_Z80_IRQ_TCP_DISCON
+        ld a,($1402)
+        and $17                 ; CON, DISCON, RECV, SEND_OK all W1C-cleared
+        jp nz,FAIL_Z80_IRQ_TCP_DISCON
+        ld a,$10
+        ld ($1401),a            ; CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_Z80_IRQ_CLOSE
+        ld hl,MSG_Z80_TCP_IRQS
+        call EFPRINT
+
+        ; UDP receive interrupt through the same IM2 path. Query the active
+        ; gateway DNS forwarder; no external client/server is required.
+        xor a
+        ld (IRQ_RECV_COUNT),a
+        ld ($1402),a
+        ld a,$02
+        ld ($1400),a            ; UDP
+        ld a,$C3
+        ld ($1404),a
+        ld a,$66
+        ld ($1405),a            ; local port C366h
+        ld a,($1001)
+        ld ($140C),a
+        ld a,($1002)
+        ld ($140D),a
+        ld a,($1003)
+        ld ($140E),a
+        ld a,($1004)
+        ld ($140F),a
+        xor a
+        ld ($1410),a
+        ld a,53
+        ld ($1411),a
+        ld a,$01
+        ld ($1401),a            ; OPEN
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_Z80_IRQ_UDP_OPEN
+
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,DNS_QUERY2
+        ld de,$2000
+        ld bc,DNS_QUERY2_END-DNS_QUERY2
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,DNS_QUERY2_END-DNS_QUERY2
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; SEND DNS query
+        ei
+
+        ld b,150
+WAIT_Z80_UDP_RECV:
+        ld a,(IRQ_RECV_COUNT)
+        or a
+        jr nz,Z80_UDP_RECV_OK
+        call WAIT_TICK
+        djnz WAIT_Z80_UDP_RECV
+        jp FAIL_Z80_IRQ_UDP_RECV
+Z80_UDP_RECV_OK:
+        di
+        xor a
+        ld ($1016),a
+        ld a,($1426)
+        or a
+        jr nz,Z80_UDP_DATA_READY
+        ld a,($1427)
+        cp 20
+        jp c,FAIL_Z80_IRQ_UDP_DATA
+Z80_UDP_DATA_READY:
+        ld a,($1402)
+        and $04
+        jp nz,FAIL_Z80_IRQ_UDP_RECV
+        ld a,$10
+        ld ($1401),a            ; CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_Z80_IRQ_CLOSE
+        ld hl,MSG_Z80_UDP_IRQ
+        call EFPRINT
+
+        ld hl,MSG_Z80_IRQ
+        call EFPRINT
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -2072,6 +2263,30 @@ FAIL_Z80_IRQ_CLEAR:
 FAIL_Z80_IRQ_CLOSE:
         ld hl,ERR_Z80_IRQ_CLOSE
         jp REPORT_FAIL
+FAIL_Z80_IRQ_TCP_OPEN:
+        ld hl,ERR_Z80_IRQ_TCP_OPEN
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_TCP_CON:
+        ld hl,ERR_Z80_IRQ_TCP_CON
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_TCP_SEND:
+        ld hl,ERR_Z80_IRQ_TCP_SEND
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_TCP_RECV:
+        ld hl,ERR_Z80_IRQ_TCP_RECV
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_TCP_DISCON:
+        ld hl,ERR_Z80_IRQ_TCP_DISCON
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_UDP_OPEN:
+        ld hl,ERR_Z80_IRQ_UDP_OPEN
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_UDP_RECV:
+        ld hl,ERR_Z80_IRQ_UDP_RECV
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_UDP_DATA:
+        ld hl,ERR_Z80_IRQ_UDP_DATA
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -2179,8 +2394,14 @@ MSG_RECOVERY:
         db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
 MSG_PARTIAL_RX:
         db "W5100 UDP PARTIAL RECV / RX BUFFER EMPTY: OK",13,10,0
+MSG_Z80_TIMEOUT_IRQ:
+        db "W5100 Z80 IM2 TIMEOUT /INT: OK",13,10,0
+MSG_Z80_TCP_IRQS:
+        db "W5100 Z80 IM2 TCP CON/SEND_OK/RECV/DISCON: OK",13,10,0
+MSG_Z80_UDP_IRQ:
+        db "W5100 Z80 IM2 UDP RECV /INT: OK",13,10,0
 MSG_Z80_IRQ:
-        db "W5100 Z80 IM2 /INT HANDLER: OK",13,10,0
+        db "W5100 Z80 IM2 ALL INTERRUPT SOURCES: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -2304,6 +2525,22 @@ ERR_Z80_IRQ_CLEAR:
         db "FAIL: Z80 IRQ HANDLER DID NOT CLEAR W5100 CAUSE",13,10,0
 ERR_Z80_IRQ_CLOSE:
         db "FAIL: Z80 IRQ TEST SOCKET CLOSE",13,10,0
+ERR_Z80_IRQ_TCP_OPEN:
+        db "FAIL: Z80 IM2 TCP SOCKET OPEN",13,10,0
+ERR_Z80_IRQ_TCP_CON:
+        db "FAIL: Z80 IM2 TCP CON INTERRUPT",13,10,0
+ERR_Z80_IRQ_TCP_SEND:
+        db "FAIL: Z80 IM2 TCP SEND_OK INTERRUPT",13,10,0
+ERR_Z80_IRQ_TCP_RECV:
+        db "FAIL: Z80 IM2 TCP RECV INTERRUPT",13,10,0
+ERR_Z80_IRQ_TCP_DISCON:
+        db "FAIL: Z80 IM2 TCP DISCON INTERRUPT",13,10,0
+ERR_Z80_IRQ_UDP_OPEN:
+        db "FAIL: Z80 IM2 UDP SOCKET OPEN",13,10,0
+ERR_Z80_IRQ_UDP_RECV:
+        db "FAIL: Z80 IM2 UDP RECV INTERRUPT",13,10,0
+ERR_Z80_IRQ_UDP_DATA:
+        db "FAIL: Z80 IM2 UDP RESPONSE DATA",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
@@ -2346,20 +2583,66 @@ TCP_MULTI_REQUEST1:
         db "Connection: close",13,10,13,10
 TCP_MULTI_REQUEST1_END:
 
-IRQ_COUNT EQU $B101
+TCP_IRQ_REQUEST:
+        db "GET / HTTP/1.0",13,10
+        db "Host: example.com",13,10
+        db "Connection: close",13,10,13,10
+TCP_IRQ_REQUEST_END:
 
-; Copied to B2B2h before enabling IM2. The handler only acknowledges the
-; controlled S0 TIMEOUT cause and records that the CPU actually entered it.
+IRQ_COUNT EQU $B101
+IRQ_CON_COUNT EQU $B102
+IRQ_DISCON_COUNT EQU $B103
+IRQ_RECV_COUNT EQU $B104
+IRQ_SENDOK_COUNT EQU $B105
+
+; Copied to B2B2h before enabling IM2. Acknowledge every supported S0 cause
+; independently so simultaneous causes are not lost.
 IRQ_HANDLER_IMAGE:
         push af
         ld a,($1402)
         and $08
-        jr z,IRQ_HANDLER_DONE
+        jr z,IRQ_CHECK_CON
         ld a,$08
-        ld ($1402),a            ; W1C Sn_IR.TIMEOUT
+        ld ($1402),a
         ld a,(IRQ_COUNT)
         inc a
         ld (IRQ_COUNT),a
+IRQ_CHECK_CON:
+        ld a,($1402)
+        and $01
+        jr z,IRQ_CHECK_DISCON
+        ld a,$01
+        ld ($1402),a
+        ld a,(IRQ_CON_COUNT)
+        inc a
+        ld (IRQ_CON_COUNT),a
+IRQ_CHECK_DISCON:
+        ld a,($1402)
+        and $02
+        jr z,IRQ_CHECK_RECV
+        ld a,$02
+        ld ($1402),a
+        ld a,(IRQ_DISCON_COUNT)
+        inc a
+        ld (IRQ_DISCON_COUNT),a
+IRQ_CHECK_RECV:
+        ld a,($1402)
+        and $04
+        jr z,IRQ_CHECK_SENDOK
+        ld a,$04
+        ld ($1402),a
+        ld a,(IRQ_RECV_COUNT)
+        inc a
+        ld (IRQ_RECV_COUNT),a
+IRQ_CHECK_SENDOK:
+        ld a,($1402)
+        and $10
+        jr z,IRQ_HANDLER_DONE
+        ld a,$10
+        ld ($1402),a
+        ld a,(IRQ_SENDOK_COUNT)
+        inc a
+        ld (IRQ_SENDOK_COUNT),a
 IRQ_HANDLER_DONE:
         pop af
         ei
