@@ -128,3 +128,6 @@ PY
 
 echo "Spectranet Flash image is ready: $OUTPUT_FILE"
 echo "Configured: filesystem 0 = tnfs://tnfs.millhill.org, autoboot = ON"
+
+# Validate the final packed image with the same inspector used by developers.
+python3 "$PROJECT_ROOT/tools/spectranet/inspect_flash.py" "$OUTPUT_FILE"
