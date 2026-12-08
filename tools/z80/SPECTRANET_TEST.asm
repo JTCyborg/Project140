@@ -3043,6 +3043,67 @@ ORIG_TCP_HAVE_FIVE:
         ld hl,MSG_ORIG_TCP_CLOSE
         call EFPRINT
 
+        ; Exercise the original ROM server-side socket setup and polling API.
+        ; No external client is required: verify BIND/LISTEN and the
+        ; not-ready results from POLLFD, POLL and POLLALL.
+        ld c,1
+        ld hl,$3E00             ; SOCKET
+        call $3FFA
+        jp c,FAIL_ORIG_LISTEN_OPEN
+        cp $14
+        jp nz,FAIL_ORIG_LISTEN_OPEN
+        ld (ORIGINAL_SOCKET_FD),a
+
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld de,$C350             ; local TCP port 50000, network byte order
+        ld hl,$3E0C             ; BIND
+        call $3FFA
+        jp c,FAIL_ORIG_BIND
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E06             ; LISTEN
+        call $3FFA
+        jp c,FAIL_ORIG_LISTEN
+        ld hl,MSG_ORIG_LISTEN
+        call EFPRINT
+
+        ; POLLFD: a listening socket with no pending connection is not ready.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E24             ; POLLFD
+        call $3FFA
+        jp c,FAIL_ORIG_POLLFD
+        jp nz,FAIL_ORIG_POLLFD
+        ld hl,MSG_ORIG_POLLFD
+        call EFPRINT
+
+        ; POLL: one-element fd list, no connection pending.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld (ORIG_POLL_FDS),a
+        ld de,ORIG_POLL_FDS
+        ld b,1
+        ld hl,$3E1E             ; POLL
+        call $3FFA
+        jp c,FAIL_ORIG_POLL
+        or a
+        jp nz,FAIL_ORIG_POLL
+        ld hl,MSG_ORIG_POLL
+        call EFPRINT
+
+        ; POLLALL: no descriptor should be ready.
+        ld hl,$3E21             ; POLLALL
+        call $3FFA
+        jp c,FAIL_ORIG_POLLALL
+        or a
+        jp nz,FAIL_ORIG_POLLALL
+        ld hl,MSG_ORIG_POLLALL
+        call EFPRINT
+
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E03             ; CLOSE listening socket
+        call $3FFA
+        jp c,FAIL_ORIG_LISTEN_CLOSE
+        ld hl,MSG_ORIG_LISTEN_CLOSE
+        call EFPRINT
+
         ; The next direct-register IPRAW test also starts with PAGEIN on
         ; and page A selecting the W5100 register bank.
         ld a,$01
@@ -3133,6 +3194,56 @@ ERR_ORIG_TCP_DATA:
 ERR_ORIG_TCP_CLOSE:
         db "FAIL: ORIGINAL ROM TCP SOCKET CLOSE",13,10,0
 
+FAIL_ORIG_LISTEN_OPEN:
+        ld hl,ERR_ORIG_LISTEN_OPEN
+        jp REPORT_FAIL
+FAIL_ORIG_BIND:
+        ld hl,ERR_ORIG_BIND
+        jp REPORT_FAIL
+FAIL_ORIG_LISTEN:
+        ld hl,ERR_ORIG_LISTEN
+        jp REPORT_FAIL
+FAIL_ORIG_POLLFD:
+        ld hl,ERR_ORIG_POLLFD
+        jp REPORT_FAIL
+FAIL_ORIG_POLL:
+        ld hl,ERR_ORIG_POLL
+        jp REPORT_FAIL
+FAIL_ORIG_POLLALL:
+        ld hl,ERR_ORIG_POLLALL
+        jp REPORT_FAIL
+FAIL_ORIG_LISTEN_CLOSE:
+        ld hl,ERR_ORIG_LISTEN_CLOSE
+        jp REPORT_FAIL
+
+MSG_ORIG_LISTEN:
+        db "ORIGINAL ROM BIND / LISTEN: OK",13,10,0
+MSG_ORIG_POLLFD:
+        db "ORIGINAL ROM POLLFD NOT-READY: OK",13,10,0
+MSG_ORIG_POLL:
+        db "ORIGINAL ROM POLL NOT-READY: OK",13,10,0
+MSG_ORIG_POLLALL:
+        db "ORIGINAL ROM POLLALL NOT-READY: OK",13,10,0
+MSG_ORIG_LISTEN_CLOSE:
+        db "ORIGINAL ROM LISTEN SOCKET CLOSE: OK",13,10,0
+
+ERR_ORIG_LISTEN_OPEN:
+        db "FAIL: ORIGINAL ROM LISTEN SOCKET OPEN",13,10,0
+ERR_ORIG_BIND:
+        db "FAIL: ORIGINAL ROM BIND",13,10,0
+ERR_ORIG_LISTEN:
+        db "FAIL: ORIGINAL ROM LISTEN",13,10,0
+ERR_ORIG_POLLFD:
+        db "FAIL: ORIGINAL ROM POLLFD NOT-READY",13,10,0
+ERR_ORIG_POLL:
+        db "FAIL: ORIGINAL ROM POLL NOT-READY",13,10,0
+ERR_ORIG_POLLALL:
+        db "FAIL: ORIGINAL ROM POLLALL NOT-READY",13,10,0
+ERR_ORIG_LISTEN_CLOSE:
+        db "FAIL: ORIGINAL ROM LISTEN SOCKET CLOSE",13,10,0
+
+ORIG_POLL_FDS:
+        ds 1
 ORIG_TCP_REQUEST:
         db "GET / HTTP/1.0",13,10
         db "Host: example.com",13,10
