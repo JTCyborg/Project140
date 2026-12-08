@@ -24,13 +24,13 @@ done
 echo "[1/3] Cleaning original Spectranet build outputs..."
 make -C "$SOURCE_DIR" clean
 
-echo "[2/3] Building original Spectranet firmware and installer..."
-# Keep the upstream make invocation serial: its generated symbol includes are
+echo "[2/3] Building original Spectranet firmware and modules..."
+# Keep the upstream make invocation serial: generated symbol includes are
 # consumed by later ROM pages and the original makefiles were not designed
 # around aggressive parallel builds.
 make -C "$SOURCE_DIR"
 
-echo "[3/3] Packing the four firmware pages into a 128 KiB Flash image..."
+echo "[3/3] Packing the firmware, required modules and TNFS autoboot config..."
 python3 - "$SOURCE_DIR" "$OUTPUT_FILE" <<'PY'
 from pathlib import Path
 import sys
@@ -41,8 +41,8 @@ page_size = 0x1000
 flash_size = 0x20000
 image = bytearray([0xFF]) * flash_size
 
-def place(filename: str, offset: int, maximum: int) -> None:
-    path = source / "rom" / filename
+def place(relative_path: str, offset: int, maximum: int, label: str | None = None) -> bytes:
+    path = source / relative_path
     if not path.is_file():
         raise SystemExit(f"ERROR: missing build output: {path}")
     data = path.read_bytes()
@@ -50,26 +50,77 @@ def place(filename: str, offset: int, maximum: int) -> None:
         raise SystemExit(f"ERROR: empty build output: {path}")
     if len(data) > maximum:
         raise SystemExit(
-            f"ERROR: {filename} is {len(data):#x} bytes; maximum allowed is {maximum:#x}"
+            f"ERROR: {relative_path} is {len(data):#x} bytes; maximum allowed is {maximum:#x}"
         )
     image[offset:offset + len(data)] = data
-    print(f"  {filename:14s} -> Flash {offset:#06x}, {len(data):#06x} bytes")
+    print(f"  {(label or relative_path):24s} -> Flash {offset:#06x}, {len(data):#06x} bytes")
+    return data
 
-# Match the upstream installer/baseinst.asm write sequence.
-place("page0.bin", 0x0000, page_size)
-place("page1.bin", 0x1000, page_size)
-place("page2.bin", 0x2000, page_size)
-place("page3.bin", 0x3000, 0x0F00)
-place("jumptable.bin", 0x3F00, 0x0100)
+def place_module(relative_path: str, offset: int, expected_id: int, name: str) -> None:
+    data = place(relative_path, offset, page_size, name)
+    if len(data) < 6 or data[0] != 0xAA or data[1] != expected_id:
+        raise SystemExit(
+            f"ERROR: {name} has an invalid module header "
+            f"(expected AA {expected_id:02X}, got {data[:2].hex(' ').upper()})"
+        )
+    init_vector = data[2] | (data[3] << 8)
+    if init_vector == 0xFFFF:
+        raise SystemExit(f"ERROR: {name} has no initialization vector")
+
+# Match the upstream installer/baseinst.asm layout for the four core pages.
+place("rom/page0.bin", 0x0000, page_size)
+place("rom/page1.bin", 0x1000, page_size)
+place("rom/page2.bin", 0x2000, page_size)
+page3 = place("rom/page3.bin", 0x3000, 0x0F00)
+place("rom/jumptable.bin", 0x3F00, 0x0100)
+
+if len(page3) < 6 or page3[0] != 0xAA or page3[1] != 0xFA:
+    raise SystemExit("ERROR: core page 3 does not contain the expected TNFS module header")
+if (page3[2] | (page3[3] << 8)) == 0xFFFF:
+    raise SystemExit("ERROR: core TNFS module has no initialization vector")
+
+# The original reset code scans module slots 02-1E. The standard firmware
+# modules are not part of page0-page3 and must be installed separately.
+# CONFIG is needed by automount; BASEXT supplies BASIC commands and F_boot.
+place_module("modules/config/config.module", 0x4000, 0xFE, "CONFIG module (page 04)")
+place_module("modules/basext/basext.module", 0x5000, 0xFD, "BASEXT module (page 05)")
+
+# Build the original configuration-module section used by %fsconfig:
+#   section 01FF, string item 00 = filesystem 0 URL,
+#   byte item 81 = autoboot enabled.
+# CONFIG_BASE_ADDR is 1000h while flash page 1F is mapped, so this data
+# occupies physical offsets 1F000h-1FEFFh. The network settings occupy
+# the final 100h bytes (1FF00h-1FFFFh) and are left untouched.
+url = b"tnfs://tnfs.millhill.org\0"
+items = bytes([0x00]) + url + bytes([0x81, 0x01])
+section = bytes([0xFF, 0x01]) + len(items).to_bytes(2, "little") + items
+terminator_offset = 2 + len(section)
+if terminator_offset + 2 > 0x0F00:
+    raise SystemExit("ERROR: TNFS autoboot configuration exceeds the Flash config area")
+
+config = bytearray([0xFF]) * 0x0F00
+config[0:2] = terminator_offset.to_bytes(2, "little")
+config[2:2 + len(section)] = section
+config[terminator_offset:terminator_offset + 2] = b"\xFF\xFF"
+image[0x1F000:0x1FF00] = config
+
+# Verify the serialized configuration before publishing the image.
+assert int.from_bytes(image[0x1F000:0x1F002], "little") == terminator_offset
+assert image[0x1F002:0x1F004] == b"\xFF\x01"
+assert int.from_bytes(image[0x1F004:0x1F006], "little") == len(items)
+assert image[0x1F006:0x1F006 + len(items)] == items
+assert image[0x1F000 + terminator_offset:0x1F002 + terminator_offset] == b"\xFF\xFF"
 
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_bytes(image)
 if output.stat().st_size != flash_size:
     raise SystemExit("ERROR: final Flash image has an unexpected size")
 
+print("  TNFS autoboot            -> tnfs.millhill.org (filesystem 0, enabled)")
 print(f"Created: {output}")
 print(f"Size: {output.stat().st_size} bytes (128 KiB)")
-print("Unused Flash pages are filled with 0xFF.")
+print("Flash pages 04/05 contain CONFIG and BASEXT; remaining unused pages are 0xFF.")
 PY
 
 echo "Spectranet Flash image is ready: $OUTPUT_FILE"
+echo "Configured: filesystem 0 = tnfs://tnfs.millhill.org, autoboot = ON"
