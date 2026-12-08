@@ -327,7 +327,12 @@ namespace
         unsigned char socket_bits = 0;
         for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
         {
-            if (socket_registers(i)[SN_IR] != 0)
+            // The W5100 /INT pin is raised for connection, disconnect,
+            // receive and timeout events. SEND_OK remains visible in Sn_IR,
+            // but does not assert the physical /INT output.
+            const unsigned char interrupt_status = socket_registers(i)[SN_IR];
+            if (interrupt_status & (SN_IR_CON | SN_IR_DISCON |
+                SN_IR_RECV | SN_IR_TIMEOUT))
                 socket_bits |= (unsigned char)(1U << i);
         }
         g_w5100_registers[W5100_IR] =
