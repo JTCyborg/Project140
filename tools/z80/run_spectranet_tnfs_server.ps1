@@ -271,7 +271,7 @@ try {
                             )
                             $session.Files[$handle] = $stream
                             $response = New-TnfsResponse $sessionId $sequence $command 0x00 ([byte[]]@([byte]$handle))
-                            Write-Host "[TNFS] OPEN sid=0x{0:X4} handle={1} path={2}" -f $sessionId, $handle, $filePath
+                            Write-Host ("[TNFS] OPEN sid=0x{0:X4} handle={1} path={2}" -f $sessionId, $handle, $filePath)
                         }
 
                         0x21 {
