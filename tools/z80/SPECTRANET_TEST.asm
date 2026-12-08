@@ -1534,6 +1534,65 @@ LIFECYCLE_RX_READY:
         and $0F
         jp nz,FAIL_RECOVERY_DATA
 
+        ; Consume only the first 10 bytes (UDP header + 2 DNS bytes).
+        ; RX_RSR must decrease by exactly 10, then reach zero after the
+        ; remaining bytes are committed with a second RECV command.
+        ld a,($1426)
+        ld (RX_TOTAL_HI),a
+        ld a,($1427)
+        ld (RX_TOTAL_LO),a
+        ld a,($1426)
+        or a
+        jr nz,PARTIAL_RX_SIZE_OK
+        ld a,($1427)
+        cp 20
+        jp c,FAIL_RECOVERY_DATA
+PARTIAL_RX_SIZE_OK:
+        ld a,0
+        ld ($1428),a
+        ld a,10
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; RECV first 10 bytes
+        ld a,($1426)
+        ld b,a
+        ld a,(RX_TOTAL_HI)
+        ld c,a
+        ; Expected remaining = original RX_RSR - 10 (16-bit).
+        ld a,(RX_TOTAL_LO)
+        sub 10
+        ld e,a
+        ld a,(RX_TOTAL_HI)
+        sbc a,0
+        ld d,a
+        ld a,b
+        cp d
+        jp nz,FAIL_PARTIAL_RX
+        ld a,($1427)
+        cp e
+        jp nz,FAIL_PARTIAL_RX
+
+        ; Commit all remaining bytes using the original total as RX_RD.
+        ld a,(RX_TOTAL_HI)
+        ld ($1428),a
+        ld a,(RX_TOTAL_LO)
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; RECV remaining bytes
+        ld a,($1426)
+        or a
+        jp nz,FAIL_PARTIAL_RX
+        ld a,($1427)
+        or a
+        jp nz,FAIL_PARTIAL_RX
+        ld a,$04
+        ld ($1402),a            ; Clear W5100 RECV interrupt
+        ld a,($1402)
+        and $04
+        jp nz,FAIL_PARTIAL_RX
+        ld hl,MSG_PARTIAL_RX
+        call EFPRINT
+
         ld a,$10
         ld ($1401),a            ; CLOSE
         ld a,($1403)
@@ -1691,6 +1750,9 @@ FAIL_RECOVERY_RX:
 FAIL_RECOVERY_DATA:
         ld hl,ERR_RECOVERY_DATA
         jp REPORT_FAIL
+FAIL_PARTIAL_RX:
+        ld hl,ERR_PARTIAL_RX
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -1780,6 +1842,8 @@ MSG_REFUSED:
         db "W5100 TCP REFUSED CONNECT / TIMEOUT FLAG: OK",13,10,0
 MSG_RECOVERY:
         db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
+MSG_PARTIAL_RX:
+        db "W5100 UDP PARTIAL RECV / RX BUFFER EMPTY: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -1875,6 +1939,8 @@ ERR_RECOVERY_RX:
         db "FAIL: REPEATED DNS RECEIVE TIMEOUT",13,10,0
 ERR_RECOVERY_DATA:
         db "FAIL: REPEATED DNS RESPONSE DATA",13,10,0
+ERR_PARTIAL_RX:
+        db "FAIL: UDP PARTIAL RECV / RX_RSR ACCOUNTING",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
@@ -1890,6 +1956,10 @@ DNS_QUERY2_END:
 TCP_IP:
         ds 4
 RETRY_COUNT:
+        ds 1
+RX_TOTAL_HI:
+        ds 1
+RX_TOTAL_LO:
         ds 1
 TCP_REQUEST:
         db "GET / HTTP/1.0",13,10
