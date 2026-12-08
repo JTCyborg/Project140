@@ -2997,6 +2997,68 @@ ORIG_UDP_CHECK_SOURCE:
         ld hl,MSG_ORIG_TCP_SEND
         call EFPRINT
 
+        ; Wait for TCP data, then exercise the original ROM readiness APIs
+        ; before RECV. F_poll* report CON, RECV or DISCON in their flags.
+        ; The emulator's frame service continues networking while we wait.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld b,100
+WAIT_ORIG_TCP_POLL_READY:
+        ld a,($1426)            ; S0_RX_RSR high byte
+        or a
+        jr nz,ORIG_TCP_POLL_READY
+        ld a,($1427)
+        or a
+        jr nz,ORIG_TCP_POLL_READY
+        call WAIT_TICK
+        djnz WAIT_ORIG_TCP_POLL_READY
+        jp FAIL_ORIG_TCP_POLL_TIMEOUT
+
+ORIG_TCP_POLL_READY:
+        ; POLLFD must report the RECV readiness bit (04h) in C.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E24             ; POLLFD
+        call $3FFA
+        jp c,FAIL_ORIG_TCP_POLLFD_READY
+        jp z,FAIL_ORIG_TCP_POLLFD_READY
+        ld a,c
+        and $04
+        jp z,FAIL_ORIG_TCP_POLLFD_READY
+        ld hl,MSG_ORIG_TCP_POLLFD
+        call EFPRINT
+
+        ; POLL returns the ready descriptor in A and event flags in B.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld (ORIG_POLL_FDS),a
+        ld de,ORIG_POLL_FDS
+        ld b,1
+        ld hl,$3E1E             ; POLL
+        call $3FFA
+        jp c,FAIL_ORIG_TCP_POLL
+        cp $14
+        jp nz,FAIL_ORIG_TCP_POLL
+        ld a,b
+        and $04
+        jp z,FAIL_ORIG_TCP_POLL
+        ld hl,MSG_ORIG_TCP_POLL
+        call EFPRINT
+
+        ; POLLALL returns the ready descriptor in A and event flags in C.
+        ld hl,$3E21             ; POLLALL
+        call $3FFA
+        jp c,FAIL_ORIG_TCP_POLLALL
+        cp $14
+        jp nz,FAIL_ORIG_TCP_POLLALL
+        ld a,c
+        and $04
+        jp z,FAIL_ORIG_TCP_POLLALL
+        ld hl,MSG_ORIG_TCP_POLLALL
+        call EFPRINT
+
         ; RECV blocks in the original ROM until data or disconnect.
         ; The first HTTP response chunk must contain the "HTTP/" prefix.
         ld a,(ORIGINAL_SOCKET_FD)
@@ -3171,6 +3233,18 @@ FAIL_ORIG_TCP_DATA:
 FAIL_ORIG_TCP_CLOSE:
         ld hl,ERR_ORIG_TCP_CLOSE
         jp REPORT_FAIL
+FAIL_ORIG_TCP_POLL_TIMEOUT:
+        ld hl,ERR_ORIG_TCP_POLL_TIMEOUT
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_POLLFD_READY:
+        ld hl,ERR_ORIG_TCP_POLLFD_READY
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_POLL:
+        ld hl,ERR_ORIG_TCP_POLL
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_POLLALL:
+        ld hl,ERR_ORIG_TCP_POLLALL
+        jp REPORT_FAIL
 
 MSG_ORIG_TCP_CONNECT:
         db "ORIGINAL ROM TCP CONNECT: OK",13,10,0
@@ -3180,6 +3254,12 @@ MSG_ORIG_TCP_RECV:
         db "ORIGINAL ROM TCP RECV HTTP: OK",13,10,0
 MSG_ORIG_TCP_CLOSE:
         db "ORIGINAL ROM TCP SOCKET CLOSE: OK",13,10,0
+MSG_ORIG_TCP_POLLFD:
+        db "ORIGINAL ROM TCP POLLFD RECV-READY: OK",13,10,0
+MSG_ORIG_TCP_POLL:
+        db "ORIGINAL ROM TCP POLL RECV-READY: OK",13,10,0
+MSG_ORIG_TCP_POLLALL:
+        db "ORIGINAL ROM TCP POLLALL RECV-READY: OK",13,10,0
 
 ERR_ORIG_TCP_OPEN:
         db "FAIL: ORIGINAL ROM TCP SOCKET OPEN",13,10,0
@@ -3193,6 +3273,14 @@ ERR_ORIG_TCP_DATA:
         db "FAIL: ORIGINAL ROM TCP HTTP RESPONSE DATA",13,10,0
 ERR_ORIG_TCP_CLOSE:
         db "FAIL: ORIGINAL ROM TCP SOCKET CLOSE",13,10,0
+ERR_ORIG_TCP_POLL_TIMEOUT:
+        db "FAIL: ORIGINAL ROM TCP POLL WAIT TIMEOUT",13,10,0
+ERR_ORIG_TCP_POLLFD_READY:
+        db "FAIL: ORIGINAL ROM TCP POLLFD RECV READY",13,10,0
+ERR_ORIG_TCP_POLL:
+        db "FAIL: ORIGINAL ROM TCP POLL RECV READY",13,10,0
+ERR_ORIG_TCP_POLLALL:
+        db "FAIL: ORIGINAL ROM TCP POLLALL RECV READY",13,10,0
 
 FAIL_ORIG_LISTEN_OPEN:
         ld hl,ERR_ORIG_LISTEN_OPEN
