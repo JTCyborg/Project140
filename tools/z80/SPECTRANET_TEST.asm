@@ -190,147 +190,9 @@ ORIG_DNS_CHECK_ADDRESS:
         ld hl,MSG_ORIG_GETHOSTBYNAME
         call EFPRINT
 
-        ; Exercise the original R1002.1 UDP SENDTO/RECVFROM API.
-        ; The ROM socket-info structure is:
-        ;   +0..3 remote IPv4, +4..5 remote port (little endian),
-        ;   +6..7 local port (zero asks the ROM for an ephemeral port).
-        ld c,2                  ; SOCK_DGRAM
-        ld hl,$3E00             ; SOCKET
-        call $3FFA              ; HLCALL
-        jp c,FAIL_ORIG_UDP_OPEN
-        cp $14
-        jp nz,FAIL_ORIG_UDP_OPEN
-        ld (ORIGINAL_SOCKET_FD),a
-
-        ; Destination = active gateway DNS forwarder, UDP port 53.
-        ld a,($3F39)
-        ld (ORIG_UDP_INFO),a
-        ld a,($3F3A)
-        ld (ORIG_UDP_INFO+1),a
-        ld a,($3F3B)
-        ld (ORIG_UDP_INFO+2),a
-        ld a,($3F3C)
-        ld (ORIG_UDP_INFO+3),a
-        ld a,53
-        ld (ORIG_UDP_INFO+4),a  ; port low byte
-        xor a
-        ld (ORIG_UDP_INFO+5),a  ; port high byte
-        ld (ORIG_UDP_INFO+6),a  ; request automatic local port
-        ld (ORIG_UDP_INFO+7),a
-
-        ; SENDTO takes A=fd, HL=sockinfo, DE=payload, BC=length.
-        ; IXCALL is required because HL is an argument to the ROM routine.
-        ld hl,ORIG_UDP_INFO
-        ld de,DNS_QUERY
-        ld bc,DNS_QUERY_END-DNS_QUERY
-        ld a,(ORIGINAL_SOCKET_FD)
-        ld ix,$3E18             ; SENDTO
-        call $3FFD              ; IXCALL
-        jp c,FAIL_ORIG_UDP_SEND
-
-        ; IXCALL exits through PAGEOUT. Re-enable the overlay and poll the
-        ; W5100 receive count with a bounded wait before calling RECVFROM,
-        ; whose original ROM implementation is deliberately blocking.
-        ld a,$01
-        ld bc,$033B
-        out (c),a
-        ld a,$40
-        ld bc,$003B
-        out (c),a
-        ld b,100
-WAIT_ORIG_UDP_REPLY:
-        ld a,($1426)            ; S0_RX_RSR high byte
-        or a
-        jr nz,ORIG_UDP_REPLY_READY
-        ld a,($1427)
-        cp 28                   ; 8-byte UDP header + DNS header minimum
-        jr nc,ORIG_UDP_REPLY_READY
-        call WAIT_TICK
-        djnz WAIT_ORIG_UDP_REPLY
-        jp FAIL_ORIG_UDP_TIMEOUT
-
-ORIG_UDP_REPLY_READY:
-        ; RECVFROM returns the UDP payload in DE and fills the 8-byte
-        ; structure with source IPv4, source port, and local port.
-        ld hl,ORIG_UDP_INFO
-        ld de,ORIG_UDP_RX
-        ld bc,128
-        ld a,(ORIGINAL_SOCKET_FD)
-        ld ix,$3E1B             ; RECVFROM
-        call $3FFD              ; IXCALL
-        jp c,FAIL_ORIG_UDP_RECV
-
-        ; The source must be the configured gateway DNS forwarder on port 53.
-        ld a,($3F39)
-        ld hl,ORIG_UDP_INFO
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
-        inc hl
-        ld a,($3F3A)
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
-        inc hl
-        ld a,($3F3B)
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
-        inc hl
-        ld a,($3F3C)
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
-        ld a,(ORIG_UDP_INFO+4)
-        cp 53
-        jp nz,FAIL_ORIG_UDP_DATA
-        ld a,(ORIG_UDP_INFO+5)
-        or a
-        jp nz,FAIL_ORIG_UDP_DATA
-
-        ; Validate the DNS response returned by the original ROM API.
-        ld a,(ORIG_UDP_RX)
-        cp $14
-        jp nz,FAIL_ORIG_UDP_DATA
-        ld a,(ORIG_UDP_RX+1)
-        cp $01
-        jp nz,FAIL_ORIG_UDP_DATA
-        ld a,(ORIG_UDP_RX+2)
-        and $80                 ; QR must indicate a response
-        jp z,FAIL_ORIG_UDP_DATA
-        ld a,(ORIG_UDP_RX+3)
-        and $0F                 ; RCODE must be NOERROR
-        jp nz,FAIL_ORIG_UDP_DATA
-        ld a,(ORIG_UDP_RX+6)
-        ld b,a
-        ld a,(ORIG_UDP_RX+7)
-        or b                    ; ANCOUNT must be non-zero
-        jp z,FAIL_ORIG_UDP_DATA
-        ld hl,MSG_ORIG_UDP
-        call EFPRINT
-
-        ; Close the descriptor through the original ROM API and verify that
-        ; its hardware socket is returned to SOCK_CLOSED.
-        ld a,(ORIGINAL_SOCKET_FD)
-        ld hl,$3E03             ; CLOSE
-        call $3FFA              ; HLCALL
-        jp c,FAIL_ORIG_UDP_CLOSE
-        ld a,$01
-        ld bc,$033B
-        out (c),a
-        ld a,$40
-        ld bc,$003B
-        out (c),a
-        ld a,($1403)
-        or a
-        jp nz,FAIL_ORIG_UDP_CLOSE
-        ld hl,MSG_ORIG_UDP_CLOSE
-        call EFPRINT
-
-        ; The next direct-register IPRAW test also starts with PAGEIN on
-        ; and page A selecting the W5100 register bank.
-        ld a,$01
-        ld bc,$033B
-        out (c),a
-        ld a,$40
-        ld bc,$003B
-        out (c),a
+        ; Run the larger original-ROM UDP API test from its own TR-DOS
+        ; code file at C000h so the main hardware suite stays below B000h.
+        call ORIGINAL_UDP_API_TEST
 
         ; W5100 IPRAW mode with ICMP protocol.
         ld a,($1001)
@@ -2869,10 +2731,6 @@ ROM_DNS_RESULT:
         ds 4
 ORIGINAL_SOCKET_FD:
         ds 1
-ORIG_UDP_INFO:
-        ds 8
-ORIG_UDP_RX:
-        ds 128
 TCP_IP:
         ds 4
 RETRY_COUNT:
@@ -2973,6 +2831,162 @@ ProgramEnd:
         ASSERT ProgramEnd <= $B000
 
 ; -------------------------------------------------------------------------
+; Original R1002.1 UDP SENDTO/RECVFROM test. Loaded separately at C000h.
+; The routine calls back into the main test for WAIT_TICK and EFPRINT.
+; -------------------------------------------------------------------------
+        ORG $C000
+ORIGINAL_UDP_API_TEST:
+        ; Exercise the original R1002.1 UDP SENDTO/RECVFROM API.
+        ; The ROM socket-info structure is:
+        ;   +0..3 remote IPv4, +4..5 remote port (little endian),
+        ;   +6..7 local port (zero asks the ROM for an ephemeral port).
+        ld c,2                  ; SOCK_DGRAM
+        ld hl,$3E00             ; SOCKET
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_UDP_OPEN
+        cp $14
+        jp nz,FAIL_ORIG_UDP_OPEN
+        ld (ORIGINAL_SOCKET_FD),a
+
+        ; Destination = active gateway DNS forwarder, UDP port 53.
+        ld a,($3F39)
+        ld (ORIG_UDP_INFO),a
+        ld a,($3F3A)
+        ld (ORIG_UDP_INFO+1),a
+        ld a,($3F3B)
+        ld (ORIG_UDP_INFO+2),a
+        ld a,($3F3C)
+        ld (ORIG_UDP_INFO+3),a
+        ld a,53
+        ld (ORIG_UDP_INFO+4),a  ; port low byte
+        xor a
+        ld (ORIG_UDP_INFO+5),a  ; port high byte
+        ld (ORIG_UDP_INFO+6),a  ; request automatic local port
+        ld (ORIG_UDP_INFO+7),a
+
+        ; SENDTO takes A=fd, HL=sockinfo, DE=payload, BC=length.
+        ; IXCALL is required because HL is an argument to the ROM routine.
+        ld hl,ORIG_UDP_INFO
+        ld de,DNS_QUERY
+        ld bc,DNS_QUERY_END-DNS_QUERY
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld ix,$3E18             ; SENDTO
+        call $3FFD              ; IXCALL
+        jp c,FAIL_ORIG_UDP_SEND
+
+        ; IXCALL exits through PAGEOUT. Re-enable the overlay and poll the
+        ; W5100 receive count with a bounded wait before calling RECVFROM,
+        ; whose original ROM implementation is deliberately blocking.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld b,100
+WAIT_ORIG_UDP_REPLY:
+        ld a,($1426)            ; S0_RX_RSR high byte
+        or a
+        jr nz,ORIG_UDP_REPLY_READY
+        ld a,($1427)
+        cp 28                   ; 8-byte UDP header + DNS header minimum
+        jr nc,ORIG_UDP_REPLY_READY
+        call WAIT_TICK
+        djnz WAIT_ORIG_UDP_REPLY
+        jp FAIL_ORIG_UDP_TIMEOUT
+
+ORIG_UDP_REPLY_READY:
+        ; RECVFROM returns the UDP payload in DE and fills the 8-byte
+        ; structure with source IPv4, source port, and local port.
+        ld hl,ORIG_UDP_INFO
+        ld de,ORIG_UDP_RX
+        ld bc,128
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld ix,$3E1B             ; RECVFROM
+        call $3FFD              ; IXCALL
+        jp c,FAIL_ORIG_UDP_RECV
+
+        ; The source must be the configured gateway DNS forwarder on port 53.
+        ld a,($3F39)
+        ld hl,ORIG_UDP_INFO
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        inc hl
+        ld a,($3F3A)
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        inc hl
+        ld a,($3F3B)
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        inc hl
+        ld a,($3F3C)
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_INFO+4)
+        cp 53
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_INFO+5)
+        or a
+        jp nz,FAIL_ORIG_UDP_DATA
+
+        ; Validate the DNS response returned by the original ROM API.
+        ld a,(ORIG_UDP_RX)
+        cp $14
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+1)
+        cp $01
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+2)
+        and $80                 ; QR must indicate a response
+        jp z,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+3)
+        and $0F                 ; RCODE must be NOERROR
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+6)
+        ld b,a
+        ld a,(ORIG_UDP_RX+7)
+        or b                    ; ANCOUNT must be non-zero
+        jp z,FAIL_ORIG_UDP_DATA
+        ld hl,MSG_ORIG_UDP
+        call EFPRINT
+
+        ; Close the descriptor through the original ROM API and verify that
+        ; its hardware socket is returned to SOCK_CLOSED.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E03             ; CLOSE
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_UDP_CLOSE
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1403)
+        or a
+        jp nz,FAIL_ORIG_UDP_CLOSE
+        ld hl,MSG_ORIG_UDP_CLOSE
+        call EFPRINT
+
+        ; The next direct-register IPRAW test also starts with PAGEIN on
+        ; and page A selecting the W5100 register bank.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+
+        ret
+
+ORIG_UDP_INFO:
+        ds 8
+ORIG_UDP_RX:
+        ds 64
+UDPTestEnd:
+
+; -------------------------------------------------------------------------
 ; TR-DOS BASIC autostart loader.
 ; Copied from the working Project138 loader:
 ;   - BASIC program is assembled at 6000h (not B000h)
@@ -2997,7 +3011,7 @@ l10_len EQU     $-l10
         DW      l20_len
 l20:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
         DW      15619
-        DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768", $0D
+        DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768: LOAD ", 34, "SPNETUDP", 34, " CODE 49152", $0D
 l20_len EQU     $-l20
 
         DB      0,30
@@ -3012,3 +3026,4 @@ basic_loader_end:
 
         SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
         SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,ProgramEnd-$8000
+        SAVETRD "SpectranetTest.TRD","SPNETUDP.C",$C000,UDPTestEnd-$C000
