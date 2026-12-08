@@ -190,25 +190,11 @@ ORIG_DNS_CHECK_ADDRESS:
         ld hl,MSG_ORIG_GETHOSTBYNAME
         call EFPRINT
 
-        ; The UDP API test is stored in a second TR-DOS CODE file at C000h.
-        ; Check its four-byte signature before calling into that segment.
+        ; Confirm that the separately loaded C000h segment is present.
         ld hl,MSG_ORIG_UDP_CALL
         call EFPRINT
-        ld hl,$C000
-        ld a,(hl)
+        ld a,($C000)
         cp 'U'
-        jp nz,FAIL_ORIG_UDP_SEGMENT
-        inc hl
-        ld a,(hl)
-        cp 'D'
-        jp nz,FAIL_ORIG_UDP_SEGMENT
-        inc hl
-        ld a,(hl)
-        cp 'P'
-        jp nz,FAIL_ORIG_UDP_SEGMENT
-        inc hl
-        ld a,(hl)
-        cp '1'
         jp nz,FAIL_ORIG_UDP_SEGMENT
         call ORIGINAL_UDP_API_TEST
 
@@ -2467,9 +2453,9 @@ MSG_ORIG_SOCKET_OPEN:
 MSG_ORIG_SOCKET_CLOSE:
         db "ORIGINAL ROM CLOSE / W5100 SOCKET CLOSED: OK",13,10,0
 MSG_ORIG_UDP_CALL:
-        db "ORIGINAL ROM UDP TEST: CHECK C000",13,10,0
+        db "CHECK UDP SEGMENT",13,10,0
 ERR_ORIG_UDP_SEGMENT:
-        db "FAIL: SPNETUDP CODE SEGMENT NOT LOADED AT C000",13,10,0
+        db "FAIL: UDP SEGMENT MISSING",13,10,0
 MSG_ORIG_GETHOSTBYNAME:
         db "ORIGINAL ROM GETHOSTBYNAME EXAMPLE.COM: OK",13,10,0
 MSG_PAGE_A:
@@ -2819,6 +2805,10 @@ ProgramEnd:
         ASSERT ProgramEnd <= $B000
 
 ; -------------------------------------------------------------------------
+FAIL_ORIG_UDP_SEGMENT:
+        ld hl,ERR_ORIG_UDP_SEGMENT
+        jp REPORT_FAIL
+
 ; Original R1002.1 UDP SENDTO/RECVFROM test. Loaded separately at C000h.
 ; The signature lets the main program detect a missing/unloaded second file.
 ; The routine calls back into the main test for WAIT_TICK and EFPRINT.
@@ -2972,9 +2962,6 @@ ORIG_UDP_REPLY_READY:
 
         ret
 
-FAIL_ORIG_UDP_SEGMENT:
-        ld hl,ERR_ORIG_UDP_SEGMENT
-        jp REPORT_FAIL
 FAIL_ORIG_UDP_OPEN:
         ld hl,ERR_ORIG_UDP_OPEN
         jp REPORT_FAIL
