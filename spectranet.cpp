@@ -1161,6 +1161,15 @@ namespace
                         ((unsigned char*)&from.sin_addr.s_addr)[2],
                         ((unsigned char*)&from.sin_addr.s_addr)[3],
                         (unsigned)ntohs(from.sin_port));
+                    if (ntohs(from.sin_port) == 16384 && received >= 4)
+                    {
+                        const unsigned char* tnfs = packet + 8;
+                        spectranet_debug_printf(
+                            "Spectranet: TNFS RX SID=%04X SEQ=%02X OP=%02X ERR=%02X LEN=%d\n",
+                            (unsigned)(tnfs[0] | (tnfs[1] << 8)),
+                            tnfs[2], tnfs[3], received >= 5 ? tnfs[4] : 0,
+                            received);
+                    }
                     unsigned char header[8];
                     memcpy(header, &from.sin_addr.s_addr, 4);
                     write_be16(header + 4, ntohs(from.sin_port));
@@ -1299,6 +1308,13 @@ namespace
                         ((unsigned char*)&remote.sin_addr.s_addr)[2],
                         ((unsigned char*)&remote.sin_addr.s_addr)[3],
                         (unsigned)ntohs(remote.sin_port));
+                    if (ntohs(remote.sin_port) == 16384 && sent >= 4)
+                    {
+                        spectranet_debug_printf(
+                            "Spectranet: TNFS TX SID=%04X SEQ=%02X OP=%02X LEN=%d\n",
+                            (unsigned)(packet[0] | (packet[1] << 8)),
+                            packet[2], packet[3], sent);
+                    }
                     write_be16(sn + SN_TX_RD0, (unsigned short)(rd + sent));
                     state.send_remaining = 0;
                     state.send_pending = false;
