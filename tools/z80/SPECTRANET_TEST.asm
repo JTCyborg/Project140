@@ -3019,9 +3019,9 @@ l20_len EQU     $-l20
 
         DB      0,25
         DW      l25_len
-l25:    DB      LOAD, " ", 34, "SPNETUDP", 34, " ", CODE, "49152", $0E, $00, $00
-        DW      49152
-        DB      $0D
+l25:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
+        DW      15619
+        DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETUDP", 34, " CODE 49152", $0D
 l25_len EQU     $-l25
 
         DB      0,30
