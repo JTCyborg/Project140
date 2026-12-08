@@ -36,6 +36,19 @@ if errorlevel 1 (
 )
 
 echo.
+echo Verifying the Spectranet Flash image and native TNFS autoboot configuration...
+py -3 "%ROOT%\tools\spectranet\inspect_flash.py" "%EMU_DIR%\spectranet.rom"
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Spectranet Flash image is incomplete or has no TNFS autoboot configuration.
+    echo Run Build-Spectranet-ROM.bat, then download and extract the
+    echo spectranet-rom-r1002.1 artifact into the x32 folder.
+    echo The emulator will not be started with an invalid Flash image.
+    pause
+    exit /b 1
+)
+
+echo.
 echo Starting Project140...
 echo Console output: "%LOG%"
 echo.
