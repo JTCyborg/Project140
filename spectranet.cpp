@@ -75,6 +75,7 @@ namespace
         SN_RX_RSR0 = 0x26,
         SN_RX_RD0 = 0x28,
         SN_RX_WR0 = 0x2A,
+        SN_IMR = 0x2C,
 
         SN_CR_OPEN = 0x01,
         SN_CR_LISTEN = 0x02,
@@ -167,6 +168,7 @@ namespace
     static unsigned char g_flash[FLASH_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_sram[SRAM_PAGE_COUNT * PAGE_SIZE];
     static unsigned char g_w5100_registers[W5100_REGISTER_SIZE];
+    static bool g_w5100_irq_asserted = false;
     // Host-selected default gateway is kept separately because Spectranet
     // firmware may write its own (often unconfigured) GAR values during boot.
     static unsigned char g_host_gateway[4];
@@ -286,8 +288,9 @@ namespace
 
     static void update_common_interrupts()
     {
-        // W5100 common IR socket bits mirror whether each Sn_IR is non-zero.
-        // The socket interrupt mask affects the physical /INT output, not IR.
+        // Common IR socket bits mirror Sn_IR being non-zero. The physical
+        // active-low /INT output is separately gated by common IMR and each
+        // socket's Sn_IMR.
         unsigned char socket_bits = 0;
         for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
         {
@@ -296,6 +299,32 @@ namespace
         }
         g_w5100_registers[W5100_IR] =
             (unsigned char)((g_w5100_registers[W5100_IR] & 0xE0) | socket_bits);
+
+        const unsigned char common_ir = g_w5100_registers[W5100_IR];
+        const unsigned char common_imr = g_w5100_registers[W5100_IMR];
+        bool asserted = (common_ir & common_imr & 0xE0) != 0;
+        for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
+        {
+            const unsigned char socket_mask = (unsigned char)(1U << i);
+            const unsigned char* sn = socket_registers(i);
+            if ((common_ir & common_imr & socket_mask) &&
+                (sn[SN_IR] & sn[SN_IMR]))
+                asserted = true;
+        }
+
+        if (asserted != g_w5100_irq_asserted)
+        {
+            g_w5100_irq_asserted = asserted;
+            spectranet_debug_printf(
+                "Spectranet: W5100 /INT %s IR=%02X IMR=%02X "
+                "S0=%02X/%02X S1=%02X/%02X S2=%02X/%02X S3=%02X/%02X\n",
+                asserted ? "ASSERTED" : "DEASSERTED",
+                common_ir, common_imr,
+                socket_registers(0)[SN_IR], socket_registers(0)[SN_IMR],
+                socket_registers(1)[SN_IR], socket_registers(1)[SN_IMR],
+                socket_registers(2)[SN_IR], socket_registers(2)[SN_IMR],
+                socket_registers(3)[SN_IR], socket_registers(3)[SN_IMR]);
+        }
     }
 
     static void set_socket_interrupt(unsigned socket, unsigned char bits)
@@ -575,6 +604,7 @@ namespace
         g_w5100_registers[W5100_RMSR] = 0x55;
         g_w5100_registers[W5100_TMSR] = 0x55;
         update_host_gateway();
+        update_common_interrupts();
     }
 
     static bool start_tcp_keepalive(socket_state& state)
@@ -1243,8 +1273,10 @@ namespace
 
             if (offset == W5100_IMR)
             {
-                // Bit 4 is reserved in the W5100 interrupt mask register.
+                // Bit 4 is reserved. Re-evaluate the physical /INT line
+                // immediately when the common interrupt mask changes.
                 g_w5100_registers[offset] = (unsigned char)(value & 0xEF);
+                update_common_interrupts();
                 return;
             }
 
@@ -1296,6 +1328,8 @@ namespace
                 socket, reg - SN_DIPR0, value);
         }
         sn[reg] = value;
+        if (reg == SN_IMR)
+            update_common_interrupts();
     }
 
     static unsigned char flash_manufacturer_id()
@@ -1736,6 +1770,13 @@ void spectranet_done()
 bool spectranet_is_enabled()
 {
     return g_enabled;
+}
+
+bool spectranet_irq_pending()
+{
+    // The W5100 drives a level-sensitive, active-low interrupt output.
+    // Keep the CPU request asserted until the guest clears or masks its cause.
+    return g_enabled && g_w5100_irq_asserted;
 }
 
 bool spectranet_mem_read(unsigned address, unsigned char& value)
