@@ -135,7 +135,7 @@ try {
                     }
 
                     # TNFS 1.0, minimum retry delay 0 ms.
-                    $response = New-TnfsResponse $nextSessionId $sequence $command 0x00 ([byte[]]@(0x00, 0x01, 0x00, 0x00))
+                    $response = New-TnfsResponse $nextSessionId $sequence $command 0x00 ([byte[]]@(0x01, 0x00, 0x00))
                     Write-Host "[TNFS] MOUNT OK sid=0x{0:X4} from {1}, root={2}" -f $nextSessionId, $remote.Address, $mountRoot
                     break
                 }
