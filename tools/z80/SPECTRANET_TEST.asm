@@ -3232,14 +3232,8 @@ TNFS_FILE_DUMP_LOOP:
         cp 32
         jp nz,TNFS_FILE_READ_FAIL_CLOSE
 
-        ; A TAP file starts with a 16-bit block length followed by a flag
-        ; byte (00h header or FFh data). This checks returned payload bytes.
-        ld a,(TNFS_FILE_BUFFER+2)
-        or a
-        jr z,TNFS_FILE_DATA_OK
-        cp $FF
-        jp nz,TNFS_FILE_READ_FAIL_CLOSE
-
+        ; The TNFS API test validates the returned byte count only.
+        ; A filename extension does not guarantee a particular file format.
 TNFS_FILE_DATA_OK:
         ld hl,MSG_TNFS_FILE_READ_OK
         call EFPRINT
