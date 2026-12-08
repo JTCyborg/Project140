@@ -285,6 +285,17 @@ namespace
                 closesocket(s);
                 return INVALID_SOCKET;
             }
+
+            // W5100 UDP sockets can transmit to limited and global broadcast
+            // addresses. Windows requires SO_BROADCAST for DHCP DISCOVER
+            // (255.255.255.255:67); without it sendto fails with WSAEACCES.
+            BOOL allow_broadcast = TRUE;
+            if (setsockopt(s, SOL_SOCKET, SO_BROADCAST,
+                (const char*)&allow_broadcast, sizeof(allow_broadcast)) == SOCKET_ERROR)
+            {
+                closesocket(s);
+                return INVALID_SOCKET;
+            }
         }
 
         u_long nonblocking = 1;
