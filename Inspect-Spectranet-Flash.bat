@@ -24,7 +24,7 @@ echo.
 if "%RESULT%"=="0" (
     echo [OK] TNFS, CONFIG and BASEXT modules plus autoboot config were found.
 ) else if "%RESULT%"=="1" (
-    echo [WARNING] TNFS module was not found or has no init vector.
+    echo [WARNING] Flash inspection found a missing or invalid module/configuration.
 ) else (
     echo [ERROR] Inspection failed with exit code %RESULT%.
 )
