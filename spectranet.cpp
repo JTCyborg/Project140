@@ -1698,7 +1698,6 @@ bool spectranet_take_pagein()
 bool spectranet_take_pageout()
 {
     const bool pending = g_pageout_pending;
-    g_pagein_pending = false;
     g_pageout_pending = false;
     return pending;
 }

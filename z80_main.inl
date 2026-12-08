@@ -263,7 +263,7 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
       if (spectranet_take_pagein())
       {
          set_banks();
-         printf("[SPECTRANET] PAGEIN CALL-TRAP PC=%04X BANK0=%08lX FLAGS=%08lX\\r\\n",
+         printf("[SPECTRANET] PAGEIN CALL-TRAP PC=%04X BANK0=%08lX FLAGS=%08lX\r\n",
             cpu->pc & 0xFFFF, (unsigned long)(bankr[0] - memory),
             (unsigned long)comp.flags);
          fflush(stdout);
