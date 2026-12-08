@@ -2801,14 +2801,14 @@ IRQ_HANDLER_DONE:
         reti
 IRQ_HANDLER_IMAGE_END:
 
-ProgramEnd:
-        ASSERT ProgramEnd <= $B000
-
-; -------------------------------------------------------------------------
 FAIL_ORIG_UDP_SEGMENT:
         ld hl,ERR_ORIG_UDP_SEGMENT
         jp REPORT_FAIL
 
+ProgramEnd:
+        ASSERT ProgramEnd <= $B000
+
+; -------------------------------------------------------------------------
 ; Original R1002.1 UDP SENDTO/RECVFROM test. Loaded separately at C000h.
 ; The signature lets the main program detect a missing/unloaded second file.
 ; The routine calls back into the main test for WAIT_TICK and EFPRINT.
