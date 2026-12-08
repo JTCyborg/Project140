@@ -2020,8 +2020,8 @@ bool spectranet_irq_pending()
     // Classic Spectranet routes the W5100 /INT pin through CPLD logic.
     // The optional maskable-interrupt trap at 0x0038 was removed from the
     // final design; normal firmware polls the W5100 registers instead.
-    // Keep tracking the W5100 pin internally for the CPLD status readback,
-    // but do not wire it directly to the Z80 INT input.
+    // Keep tracking the W5100 pin internally for diagnostics, but do not
+    // wire it directly to the Z80 INT input.
     return false;
 }
 
