@@ -75,7 +75,6 @@ namespace
         SN_RX_RSR0 = 0x26,
         SN_RX_RD0 = 0x28,
         SN_RX_WR0 = 0x2A,
-        SN_IMR = 0x2C,
 
         SN_CR_OPEN = 0x01,
         SN_CR_LISTEN = 0x02,
@@ -288,9 +287,9 @@ namespace
 
     static void update_common_interrupts()
     {
-        // Common IR socket bits mirror Sn_IR being non-zero. The physical
-        // active-low /INT output is separately gated by common IMR and each
-        // socket's Sn_IMR.
+        // Common IR socket bits mirror Sn_IR being non-zero. On the classic
+        // W5100, the physical active-low /INT output is gated by common IMR;
+        // the socket-register range at +2C..+2F is reserved, not Sn_IMR.
         unsigned char socket_bits = 0;
         for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
         {
@@ -302,28 +301,18 @@ namespace
 
         const unsigned char common_ir = g_w5100_registers[W5100_IR];
         const unsigned char common_imr = g_w5100_registers[W5100_IMR];
-        bool asserted = (common_ir & common_imr & 0xE0) != 0;
-        for (unsigned i = 0; i < W5100_SOCKET_COUNT; ++i)
-        {
-            const unsigned char socket_mask = (unsigned char)(1U << i);
-            const unsigned char* sn = socket_registers(i);
-            if ((common_ir & common_imr & socket_mask) &&
-                (sn[SN_IR] & sn[SN_IMR]))
-                asserted = true;
-        }
+        const bool asserted = (common_ir & common_imr) != 0;
 
         if (asserted != g_w5100_irq_asserted)
         {
             g_w5100_irq_asserted = asserted;
             spectranet_debug_printf(
                 "Spectranet: W5100 /INT %s IR=%02X IMR=%02X "
-                "S0=%02X/%02X S1=%02X/%02X S2=%02X/%02X S3=%02X/%02X\n",
+                "S0_IR=%02X S1_IR=%02X S2_IR=%02X S3_IR=%02X\n",
                 asserted ? "ASSERTED" : "DEASSERTED",
                 common_ir, common_imr,
-                socket_registers(0)[SN_IR], socket_registers(0)[SN_IMR],
-                socket_registers(1)[SN_IR], socket_registers(1)[SN_IMR],
-                socket_registers(2)[SN_IR], socket_registers(2)[SN_IMR],
-                socket_registers(3)[SN_IR], socket_registers(3)[SN_IMR]);
+                socket_registers(0)[SN_IR], socket_registers(1)[SN_IR],
+                socket_registers(2)[SN_IR], socket_registers(3)[SN_IR]);
         }
     }
 
@@ -1220,10 +1209,10 @@ namespace
         if (socket >= W5100_SOCKET_COUNT || reg >= W5100_SOCKET_REG_SIZE)
             return 0x00;
 
-        // W5100 reserves 0x17-0x1F and 0x2E-0x2F.
+        // W5100 reserves 0x17-0x1F and 0x2C-0x2F.
         // 0x2A-0x2B is the read-only Sn_RX_WR pointer.
         if ((reg >= 0x17 && reg <= 0x1F) ||
-            (reg >= 0x2E && reg <= 0x2F))
+            (reg >= 0x2C && reg <= 0x2F))
             return 0x00;
 
         if (reg == SN_TX_FSR0 || reg == SN_TX_FSR0 + 1)
@@ -1313,7 +1302,7 @@ namespace
         }
 
         if ((reg >= 0x17 && reg <= 0x1F) ||
-            (reg >= 0x2E && reg <= 0x2F) ||
+            (reg >= 0x2C && reg <= 0x2F) ||
             (reg >= SN_RX_WR0 && reg <= SN_RX_WR0 + 1) ||
             reg == SN_SR ||
             reg == SN_TX_FSR0 || reg == SN_TX_FSR0 + 1 ||
@@ -1328,8 +1317,6 @@ namespace
                 socket, reg - SN_DIPR0, value);
         }
         sn[reg] = value;
-        if (reg == SN_IMR)
-            update_common_interrupts();
     }
 
     static unsigned char flash_manufacturer_id()
