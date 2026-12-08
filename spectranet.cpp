@@ -173,6 +173,10 @@ namespace
     // firmware may write its own (often unconfigured) GAR values during boot.
     static unsigned char g_host_gateway[4];
     static bool g_host_gateway_valid = false;
+    static unsigned char g_host_ipv4[4];
+    static unsigned char g_host_subnet[4];
+    static unsigned char g_host_dns[8];
+    static bool g_host_network_config_valid = false;
     static unsigned char g_w5100_buffers[4 * PAGE_SIZE];
     static socket_state g_sockets[W5100_SOCKET_COUNT];
 
@@ -369,7 +373,11 @@ namespace
     static bool update_host_gateway()
     {
         memset(g_host_gateway, 0, sizeof(g_host_gateway));
+        memset(g_host_ipv4, 0, sizeof(g_host_ipv4));
+        memset(g_host_subnet, 0, sizeof(g_host_subnet));
+        memset(g_host_dns, 0, sizeof(g_host_dns));
         g_host_gateway_valid = false;
+        g_host_network_config_valid = false;
 
         ULONG buffer_size = 0;
         ULONG result = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS,
@@ -420,6 +428,60 @@ namespace
 
                     memcpy(g_host_gateway, &address->sin_addr.s_addr, 4);
                     g_host_gateway_valid = true;
+
+                    // Capture the same adapter's IPv4 address and prefix so
+                    // the original firmware can use a valid static config.
+                    for (IP_ADAPTER_UNICAST_ADDRESS_LH* unicast =
+                        adapter->FirstUnicastAddress;
+                        unicast; unicast = unicast->Next)
+                    {
+                        if (!unicast->Address.lpSockaddr ||
+                            unicast->Address.lpSockaddr->sa_family != AF_INET)
+                            continue;
+                        const sockaddr_in* local =
+                            (const sockaddr_in*)unicast->Address.lpSockaddr;
+                        const unsigned char* octets =
+                            (const unsigned char*)&local->sin_addr.s_addr;
+                        if (!local->sin_addr.s_addr ||
+                            octets[0] == 127 || octets[0] == 169)
+                            continue;
+
+                        memcpy(g_host_ipv4, &local->sin_addr.s_addr, 4);
+                        const unsigned prefix = unicast->OnLinkPrefixLength;
+                        unsigned long mask = prefix == 0 ? 0UL :
+                            (0xFFFFFFFFUL << (32 - (prefix > 32 ? 32 : prefix)));
+                        mask = htonl(mask);
+                        memcpy(g_host_subnet, &mask, 4);
+                        g_host_network_config_valid = true;
+                        break;
+                    }
+
+                    // Prefer the adapter's configured DNS servers; the
+                    // gateway is a practical fallback for home routers.
+                    unsigned dns_count = 0;
+                    for (IP_ADAPTER_DNS_SERVER_ADDRESS_LH* dns =
+                        adapter->FirstDnsServerAddress;
+                        dns && dns_count < 2; dns = dns->Next)
+                    {
+                        if (!dns->Address.lpSockaddr ||
+                            dns->Address.lpSockaddr->sa_family != AF_INET)
+                            continue;
+                        const sockaddr_in* dns_address =
+                            (const sockaddr_in*)dns->Address.lpSockaddr;
+                        if (!dns_address->sin_addr.s_addr)
+                            continue;
+                        memcpy(g_host_dns + dns_count * 4,
+                            &dns_address->sin_addr.s_addr, 4);
+                        ++dns_count;
+                    }
+                    if (dns_count == 0)
+                    {
+                        memcpy(g_host_dns, g_host_gateway, 4);
+                        memcpy(g_host_dns + 4, g_host_gateway, 4);
+                    }
+                    else if (dns_count == 1)
+                        memcpy(g_host_dns + 4, g_host_dns, 4);
+
                     selected_wifi = is_wifi;
                     found = true;
                     break;
@@ -435,11 +497,60 @@ namespace
                 g_host_gateway[0], g_host_gateway[1],
                 g_host_gateway[2], g_host_gateway[3],
                 selected_wifi ? "active Wi-Fi" : "fallback interface");
+            if (g_host_network_config_valid)
+            {
+                spectranet_debug_printf(
+                    "Spectranet: host IPv4 %u.%u.%u.%u subnet %u.%u.%u.%u DNS %u.%u.%u.%u\n",
+                    g_host_ipv4[0], g_host_ipv4[1], g_host_ipv4[2], g_host_ipv4[3],
+                    g_host_subnet[0], g_host_subnet[1], g_host_subnet[2], g_host_subnet[3],
+                    g_host_dns[0], g_host_dns[1], g_host_dns[2], g_host_dns[3]);
+            }
         }
         else
             spectranet_debug_printf(
                 "Spectranet: no active IPv4 default gateway found\n");
         return found;
+    }
+
+    // The upstream R1002.1 firmware always runs F_inetinit from the TNFS
+    // module. If the Flash config page is erased, INIT_STATICIP is 1 (the
+    // erased bit value) and the firmware installs FF-filled addresses.
+    // Seed only a completely blank config block with the active host adapter
+    // settings. This is a volatile emulation default: it is not marked dirty
+    // and is never written back to the user's Flash image automatically.
+    static void initialize_default_flash_network_config()
+    {
+        if (!g_host_network_config_valid || !g_host_gateway_valid)
+        {
+            spectranet_debug_printf(
+                "Spectranet: no complete host IPv4 config; blank Flash config left untouched\n");
+            return;
+        }
+
+        const unsigned base = 0x1F000;
+        for (unsigned i = 0; i < 0x2C; ++i)
+        {
+            if (g_flash[base + i] != 0xFF)
+            {
+                spectranet_debug_printf(
+                    "Spectranet: Flash network config is present; preserving user settings\n");
+                return;
+            }
+        }
+
+        memcpy(g_flash + base + 0x00, g_host_gateway, 4);
+        memcpy(g_flash + base + 0x04, g_host_subnet, 4);
+        // Locally administered, unicast MAC for the virtual adapter.
+        const unsigned char virtual_mac[6] = { 0x02, 0x50, 0x31, 0x40, 0x00, 0x01 };
+        memcpy(g_flash + base + 0x08, virtual_mac, sizeof(virtual_mac));
+        memcpy(g_flash + base + 0x0E, g_host_ipv4, 4);
+        g_flash[base + 0x12] = 0x01; // INIT_STATICIP: use host-derived settings
+        memcpy(g_flash + base + 0x13, "PROJECT140", 10);
+        g_flash[base + 0x1D] = 0;
+        memcpy(g_flash + base + 0x24, g_host_dns, 8);
+
+        spectranet_debug_printf(
+            "Spectranet: blank Flash network config initialized in RAM (static host adapter settings)\n");
     }
 
     static unsigned short icmp_checksum(const unsigned char* data,
@@ -1621,6 +1732,9 @@ void spectranet_init(const char* ini_path)
     }
     else
         spectranet_debug_printf("Spectranet: W5100 network card disconnected by configuration\n");
+
+    if (g_network_enabled && g_winsock_started)
+        initialize_default_flash_network_config();
 }
 
 void spectranet_reset()
