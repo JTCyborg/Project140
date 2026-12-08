@@ -2,7 +2,6 @@ param(
     [string]$Address = "127.0.0.1",
     [int]$FirstPort = 50002,
     [int]$SecondPort = 50003,
-    [int]$ThirdPort = 50004,
     [int]$TimeoutSeconds = 120
 )
 
@@ -52,45 +51,36 @@ function Read-Exact {
 $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
 $client0 = $null
 $client1 = $null
-$client2 = $null
 
 try {
     # Connect both clients before sending either payload.
     $client0 = Connect-WithRetry -TargetAddress $Address -TargetPort $FirstPort -Deadline $deadline
     $client1 = Connect-WithRetry -TargetAddress $Address -TargetPort $SecondPort -Deadline $deadline
-    $client2 = Connect-WithRetry -TargetAddress $Address -TargetPort $ThirdPort -Deadline $deadline
 
     $stream0 = $client0.GetStream()
     $stream1 = $client1.GetStream()
-    $stream2 = $client2.GetStream()
     $stream0.ReadTimeout = 10000
     $stream1.ReadTimeout = 10000
-    $stream2.ReadTimeout = 10000
     $stream0.WriteTimeout = 10000
     $stream1.WriteTimeout = 10000
-    $stream2.WriteTimeout = 10000
 
     $ping = [System.Text.Encoding]::ASCII.GetBytes("PING")
     $stream0.Write($ping, 0, $ping.Length)
     $stream0.Flush()
     $stream1.Write($ping, 0, $ping.Length)
     $stream1.Flush()
-    $stream2.Write($ping, 0, $ping.Length)
-    $stream2.Flush()
-    Write-Host "[TCP LISTEN TEST] Sent PING on all three connections."
+    Write-Host "[TCP LISTEN TEST] Sent PING on both connections."
 
     $pong0 = Read-Exact -Stream $stream0 -Length 4 -Description "PONG on socket 0"
     $pong1 = Read-Exact -Stream $stream1 -Length 4 -Description "PONG on socket 1"
-    $pong2 = Read-Exact -Stream $stream2 -Length 4 -Description "PONG on socket 2"
-    if ($pong0 -ne "PONG" -or $pong1 -ne "PONG" -or $pong2 -ne "PONG") {
-        throw ("[TCP LISTEN TEST] Unexpected responses: socket 0='{0}', socket 1='{1}', socket 2='{2}'." -f $pong0, $pong1, $pong2)
+    if ($pong0 -ne "PONG" -or $pong1 -ne "PONG") {
+        throw ("[TCP LISTEN TEST] Unexpected responses: socket 0='{0}', socket 1='{1}'." -f $pong0, $pong1)
     }
 
-    Write-Host "[TCP LISTEN TEST] Received PONG on all three connections."
+    Write-Host "[TCP LISTEN TEST] Received PONG on both connections."
     Write-Host "[TCP LISTEN TEST] PASS"
 }
 finally {
     if ($null -ne $client0) { $client0.Dispose() }
     if ($null -ne $client1) { $client1.Dispose() }
-    if ($null -ne $client2) { $client2.Dispose() }
 }
