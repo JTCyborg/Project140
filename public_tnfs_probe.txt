@@ -1,0 +1,116 @@
+﻿Project140 public TNFS probe
+Started: 2026-12-08 18:54:10 +01:00
+Target: UDP/16384, timeout 3000 ms
+Checks: DNS, MOUNT, OPENDIR, READDIR (up to 5 names), CLOSEDIR, UMOUNT
+
+[vexed4.alioth.net] Spectranet original public server
+  DNS: 213.230.209.153
+  MOUNT: OK (session 4567)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (., .., Instr-BuzzsawFL.tap, games.lst, demo128k)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[boot.speccytools.org] Spectranet decentralized TNFS index boot server
+  RESULT: FAIL - Исключение при вызове "GetHostAddresses" с "1" аргументами: "Этот хост неизвестен"
+
+[tnfs.bytedelight.com] ByteDelight official server
+  DNS: 31.201.254.238
+  RESULT: FAIL - Исключение при вызове "Receive" с "1" аргументами: "Попытка установить соединение была безуспешной, т.к. от другого компьютера за требуемое время не получен нужный отклик, или было разорвано уже установленное соединение из-за неверного отклика уже подключенного компьютера"
+
+[tnfs.markround.com] Mark Round games and software archive
+  DNS: 116.203.55.79
+  MOUNT: OK (session 5A55)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (comments, mags, utils.zx, wall.zx, user-favourites.zx)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[nihirash.net] Gopher client
+  DNS: 138.68.76.243
+  MOUNT: OK (session BE4E)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (ugoph.bin, boot.zx, ugoph48.bin, ., ..)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[szeliga.zapto.org] IRC client and game list
+  DNS: 90.205.198.155
+  MOUNT: OK (session C8AB)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (games, classics, my_avatar.scr, irc, .)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[zx.cm7.ch] Online feeds
+  RESULT: FAIL - Исключение при вызове "GetHostAddresses" с "1" аргументами: "Этот хост неизвестен"
+
+[sickbay.ddns.net] Sickbay TNFS
+  RESULT: FAIL - Исключение при вызове "GetHostAddresses" с "1" аргументами: "Этот хост неизвестен"
+
+[retrojen.org] Experimental TNFS site
+  DNS: 142.4.37.220
+  MOUNT: OK (session 3F51)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (colordat.zxa, cleanup, zxtrheader.zxa, DecorZXTR.zxa, zxtrheader_2.zxa)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[zx.zapto.org] ZX BASIC archive
+  DNS: 31.125.131.104
+  MOUNT: OK (session 845E)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (pubfrog.zx, link.zx, circle.scr, car.scr, const.scr)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[tnfs.millhill.org] Kupo/TOSEC archive
+  DNS: 84.217.62.182
+  MOUNT: OK (session 0515)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (.., software, incoming, boot.zx, .)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[irata.online] IRATA/PLATOTerm
+  DNS: 47.190.140.76
+  MOUNT: OK (session C1EA)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (., .., Macintosh, commodore, boot.zx)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[zx.desertkun.in] ZX Spectrum web browser resources
+  RESULT: FAIL - Исключение при вызове "GetHostAddresses" с "1" аргументами: "Этот хост неизвестен"
+
+[zx.kupo.be] Legacy public server list
+  DNS: 51.75.163.153
+  MOUNT: OK (session 6488)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (incoming, 3x64.tap, ., lab, kmouse)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[zxnet.zapto.org] Legacy public server list
+  DNS: 31.125.131.104
+  MOUNT: OK (session A8D4)
+  OPENDIR: OK (handle 0)
+  READDIR: OK (pubfrog.zx, link.zx, circle.scr, car.scr, const.scr)
+  CLOSEDIR: OK
+  UMOUNT: OK
+  RESULT: PASS
+
+[nugget.no-ip.biz] Legacy public server list
+  RESULT: FAIL - Исключение при вызове "GetHostAddresses" с "1" аргументами: "Этот хост неизвестен"
+
+SUMMARY: 10 PASS, 6 FAIL, 16 total
+Log saved: C:\Temp\trdos\140\public_tnfs_probe.txt
