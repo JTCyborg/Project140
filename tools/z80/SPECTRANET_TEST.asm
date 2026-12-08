@@ -9,7 +9,7 @@
 ;   4. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
 ;   5. Two simultaneous UDP DNS queries with independent transaction IDs/RX buffers.
 ;   6. External TCP connect, HTTP request, and response from example.com.
- ;   7. Four simultaneous TCP connections with independent TX/RX buffers.
+;   7. Four simultaneous TCP connections with independent TX/RX buffers.
 ;   8. Mixed TCP/UDP/ICMP traffic on three independent sockets.
 ;   9. Refused TCP connect error reporting and repeated UDP socket recovery.
 ;
