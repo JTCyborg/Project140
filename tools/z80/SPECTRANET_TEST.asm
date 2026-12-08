@@ -192,6 +192,8 @@ ORIG_DNS_CHECK_ADDRESS:
 
         ; Run the larger original-ROM UDP API test from its own TR-DOS
         ; code file at C000h so the main hardware suite stays below B000h.
+        ld hl,MSG_ORIG_UDP_CALL
+        call EFPRINT
         call ORIGINAL_UDP_API_TEST
 
         ; W5100 IPRAW mode with ICMP protocol.
@@ -2802,6 +2804,8 @@ ProgramEnd:
 ; -------------------------------------------------------------------------
         ORG $C000
 ORIGINAL_UDP_API_TEST:
+        ld hl,MSG_ORIG_UDP_ENTRY
+        call EFPRINT
         ; Exercise the original R1002.1 UDP SENDTO/RECVFROM API.
         ; The ROM socket-info structure is:
         ;   +0..3 remote IPv4, +4..5 remote port (little endian),
@@ -2965,6 +2969,10 @@ FAIL_ORIG_UDP_CLOSE:
         ld hl,ERR_ORIG_UDP_CLOSE
         jp REPORT_FAIL
 
+MSG_ORIG_UDP_CALL:
+        db "ORIGINAL ROM UDP TEST: CALL C000",13,10,0
+MSG_ORIG_UDP_ENTRY:
+        db "ORIGINAL ROM UDP TEST: ENTERED C000",13,10,0
 MSG_ORIG_UDP:
         db "ORIGINAL ROM SENDTO / RECVFROM DNS QUERY: OK",13,10,0
 MSG_ORIG_UDP_CLOSE:
