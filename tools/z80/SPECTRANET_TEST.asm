@@ -925,13 +925,17 @@ MULTI_REPLY_READY:
         ld hl,MSG_LISTEN_READY
         call EFPRINT
 
-        ld b,150
+        ; Allow about a minute for the host-side client to be started.
+        ld bc,1600
 WAIT_LISTEN_ACCEPT:
         ld a,($1403)
         cp $17
         jr z,LISTEN_ACCEPTED
         call WAIT_TICK
-        djnz WAIT_LISTEN_ACCEPT
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_LISTEN_ACCEPT
         jp FAIL_LISTEN_TIMEOUT
 
 LISTEN_ACCEPTED:
