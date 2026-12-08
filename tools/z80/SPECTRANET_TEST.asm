@@ -2240,6 +2240,13 @@ Z80_UDP_DATA_READY:
         ld hl,MSG_Z80_IRQ
         call EFPRINT
 
+        ; The W5100 IM2 checks above leave interrupts disabled and install
+        ; a temporary test ISR at B2B2h. The original ROM/TNFS module uses
+        ; interrupt-driven waits (EI/HALT), so restore the normal Spectrum
+        ; IM 1 frame interrupt path before entering the ROM API.
+        im 1
+        ei
+
         ; Exercise the original TNFS ROM module over UDP/16384:
         ; mount the local Windows test share, enumerate its root, find SAMPLE.TXT,
         ; close the directory and unmount.
