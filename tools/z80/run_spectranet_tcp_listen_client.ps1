@@ -1,61 +1,86 @@
 param(
     [string]$Address = "127.0.0.1",
-    [int]$Port = 50002,
+    [int]$FirstPort = 50002,
+    [int]$SecondPort = 50003,
     [int]$TimeoutSeconds = 120
 )
 
-$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-$client = $null
+function Connect-WithRetry {
+    param(
+        [string]$TargetAddress,
+        [int]$TargetPort,
+        [DateTime]$Deadline
+    )
 
-Write-Host "[TCP LISTEN TEST] Waiting for Project140 on $($Address):$Port ..."
+    Write-Host ("[TCP LISTEN TEST] Waiting for {0}:{1} ..." -f $TargetAddress, $TargetPort)
+    while ([DateTime]::UtcNow -lt $Deadline) {
+        $candidate = New-Object System.Net.Sockets.TcpClient
+        try {
+            $candidate.Connect($TargetAddress, $TargetPort)
+            Write-Host ("[TCP LISTEN TEST] Connected to {0}:{1}." -f $TargetAddress, $TargetPort)
+            return $candidate
+        }
+        catch {
+            $candidate.Dispose()
+            Start-Sleep -Milliseconds 250
+        }
+    }
 
-while ([DateTime]::UtcNow -lt $deadline) {
-    $candidate = New-Object System.Net.Sockets.TcpClient
-    try {
-        $candidate.Connect($Address, $Port)
-        $client = $candidate
-        break
-    }
-    catch {
-        $candidate.Dispose()
-        Start-Sleep -Milliseconds 500
-    }
+    throw ("[TCP LISTEN TEST] Could not connect to {0}:{1} before timeout." -f $TargetAddress, $TargetPort)
 }
 
-if ($null -eq $client) {
-    throw "[TCP LISTEN TEST] Could not connect before timeout. Start the Spectranet test and leave it at PASSIVE LISTEN."
-}
+function Read-Exact {
+    param(
+        [System.IO.Stream]$Stream,
+        [int]$Length,
+        [string]$Description
+    )
 
-try {
-    $stream = $client.GetStream()
-    $stream.ReadTimeout = 10000
-    $stream.WriteTimeout = 10000
-
-    $request = [System.Text.Encoding]::ASCII.GetBytes("PING")
-    $stream.Write($request, 0, $request.Length)
-    $stream.Flush()
-    Write-Host "[TCP LISTEN TEST] Sent PING."
-
-    $response = New-Object byte[] 4
+    $buffer = New-Object byte[] $Length
     $received = 0
-    while ($received -lt $response.Length) {
-        $count = $stream.Read($response, $received, $response.Length - $received)
+    while ($received -lt $Length) {
+        $count = $Stream.Read($buffer, $received, $Length - $received)
         if ($count -le 0) {
-            throw "[TCP LISTEN TEST] Connection closed before PONG was received."
+            throw "[TCP LISTEN TEST] Connection closed before $Description."
         }
         $received += $count
     }
+    return [System.Text.Encoding]::ASCII.GetString($buffer)
+}
 
-    $text = [System.Text.Encoding]::ASCII.GetString($response)
-    if ($text -ne "PONG") {
-        throw "[TCP LISTEN TEST] Unexpected response: '$text'"
+$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+$client0 = $null
+$client1 = $null
+
+try {
+    # Connect both clients before sending either payload.
+    $client0 = Connect-WithRetry -TargetAddress $Address -TargetPort $FirstPort -Deadline $deadline
+    $client1 = Connect-WithRetry -TargetAddress $Address -TargetPort $SecondPort -Deadline $deadline
+
+    $stream0 = $client0.GetStream()
+    $stream1 = $client1.GetStream()
+    $stream0.ReadTimeout = 10000
+    $stream1.ReadTimeout = 10000
+    $stream0.WriteTimeout = 10000
+    $stream1.WriteTimeout = 10000
+
+    $ping = [System.Text.Encoding]::ASCII.GetBytes("PING")
+    $stream0.Write($ping, 0, $ping.Length)
+    $stream0.Flush()
+    $stream1.Write($ping, 0, $ping.Length)
+    $stream1.Flush()
+    Write-Host "[TCP LISTEN TEST] Sent PING on both connections."
+
+    $pong0 = Read-Exact -Stream $stream0 -Length 4 -Description "PONG on socket 0"
+    $pong1 = Read-Exact -Stream $stream1 -Length 4 -Description "PONG on socket 1"
+    if ($pong0 -ne "PONG" -or $pong1 -ne "PONG") {
+        throw ("[TCP LISTEN TEST] Unexpected responses: socket 0='{0}', socket 1='{1}'." -f $pong0, $pong1)
     }
 
-    Write-Host "[TCP LISTEN TEST] Received PONG."
+    Write-Host "[TCP LISTEN TEST] Received PONG on both connections."
     Write-Host "[TCP LISTEN TEST] PASS"
 }
 finally {
-    if ($null -ne $client) {
-        $client.Dispose()
-    }
+    if ($null -ne $client0) { $client0.Dispose() }
+    if ($null -ne $client1) { $client1.Dispose() }
 }
