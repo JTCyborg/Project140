@@ -1819,11 +1819,6 @@ bool spectranet_m1_trap(unsigned address)
 
     address &= 0xFFFF;
 
-    // The BASEXT post-BASIC hook is installed at 1296h by F_basstart_setup.
-    // Seeing this fetch confirms that the native boot.zx hook was reached.
-    if (address == 0x1296)
-        spectranet_debug_printf("Spectranet: BASEXT BASIC-start boot hook reached (PC=1296)\n");
-
     // R1002.1 F_initroms dispatches the TNFS module through page 03's
     // 2053h initialization vector. Log the actual guest instruction fetch,
     // rather than inferring initialization from the Flash image alone.
