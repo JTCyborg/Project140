@@ -3159,11 +3159,144 @@ ORIG_TCP_HAVE_FIVE:
         ld hl,MSG_ORIG_POLLALL
         call EFPRINT
 
-        ld a,(ORIGINAL_SOCKET_FD)
-        ld hl,$3E03             ; CLOSE listening socket
+        ; Create a second TCP socket in the guest and connect it to the
+        ; listener through host loopback. This is a fully self-contained
+        ; inbound connection: no external client or server is involved.
+        ld c,1
+        ld hl,$3E00             ; SOCKET (client)
         call $3FFA
-        jp c,FAIL_ORIG_LISTEN_CLOSE
-        ld hl,MSG_ORIG_LISTEN_CLOSE
+        jp c,FAIL_ORIG_LOOPBACK_OPEN
+        cp $15                  ; fd 14h is listener, 15h is client
+        jp nz,FAIL_ORIG_LOOPBACK_OPEN
+        ld (ORIG_LOOPBACK_CLIENT_FD),a
+
+        ; CONNECT client to 127.0.0.1:50000.
+        ld a,(ORIG_LOOPBACK_CLIENT_FD)
+        ld de,ORIG_LOOPBACK_IP
+        ld bc,$C350
+        ld hl,$3E0F             ; CONNECT
+        call $3FFA
+        jp c,FAIL_ORIG_LOOPBACK_CONNECT
+        or a
+        jp nz,FAIL_ORIG_LOOPBACK_CONNECT
+        ld hl,MSG_ORIG_LOOPBACK_CONNECT
+        call EFPRINT
+
+        ; ACCEPT blocks until the listener's W5100 socket is established.
+        ; The original ROM allocates a new fd for the accepted socket and
+        ; opens a replacement hardware socket for the listening fd.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E09             ; ACCEPT
+        call $3FFA
+        jp c,FAIL_ORIG_ACCEPT
+        cp $16                  ; fd 14h listener + 15h client => 16h accepted
+        jp nz,FAIL_ORIG_ACCEPT
+        ld (ORIG_ACCEPT_FD),a
+        ld hl,MSG_ORIG_ACCEPT
+        call EFPRINT
+
+        ; Verify F_accept re-armed the original listening descriptor on
+        ; hardware socket 2; socket 0 is accepted and socket 1 is the client.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1603)            ; S2_SR must be SOCK_LISTEN
+        cp $14
+        jp nz,FAIL_ORIG_ACCEPT_LISTENER
+        ld a,($1403)            ; S0_SR accepted connection
+        cp $17
+        jp nz,FAIL_ORIG_ACCEPT_LISTENER
+        ld a,($1503)            ; S1_SR client connection
+        cp $17
+        jp nz,FAIL_ORIG_ACCEPT_LISTENER
+        ld hl,MSG_ORIG_ACCEPT_LISTENER
+        call EFPRINT
+
+        ; Send a short payload from the loopback client to the accepted fd.
+        ld a,(ORIG_LOOPBACK_CLIENT_FD)
+        ld de,ORIG_LOOPBACK_TX
+        ld bc,ORIG_LOOPBACK_TX_END-ORIG_LOOPBACK_TX
+        ld hl,$3E12             ; SEND
+        call $3FFA
+        jp c,FAIL_ORIG_LOOPBACK_SEND
+        ld hl,ORIG_LOOPBACK_TX_END-ORIG_LOOPBACK_TX
+        or a
+        sbc hl,bc
+        jp nz,FAIL_ORIG_LOOPBACK_SEND
+
+        ; Wait for the accepted socket's receive buffer to become non-empty.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld b,100
+WAIT_ORIG_ACCEPT_DATA:
+        ld a,($1426)            ; accepted socket is hardware socket 0
+        or a
+        jr nz,ORIG_ACCEPT_DATA_READY
+        ld a,($1427)
+        or a
+        jr nz,ORIG_ACCEPT_DATA_READY
+        call WAIT_TICK
+        djnz WAIT_ORIG_ACCEPT_DATA
+        jp FAIL_ORIG_LOOPBACK_TIMEOUT
+
+ORIG_ACCEPT_DATA_READY:
+        ; POLLFD on the accepted descriptor must now report RECV readiness.
+        ld a,(ORIG_ACCEPT_FD)
+        ld hl,$3E24             ; POLLFD
+        call $3FFA
+        jp c,FAIL_ORIG_ACCEPT_POLL
+        jp z,FAIL_ORIG_ACCEPT_POLL
+        ld a,c
+        and $04
+        jp z,FAIL_ORIG_ACCEPT_POLL
+
+        ; Receive and validate the four-byte loopback payload.
+        ld a,(ORIG_ACCEPT_FD)
+        ld de,ORIG_LOOPBACK_RX
+        ld bc,ORIG_LOOPBACK_TX_END-ORIG_LOOPBACK_TX
+        ld hl,$3E15             ; RECV
+        call $3FFA
+        jp c,FAIL_ORIG_ACCEPT_RECV
+        ld a,b
+        or a
+        jp nz,FAIL_ORIG_ACCEPT_DATA
+        ld a,c
+        cp ORIG_LOOPBACK_TX_END-ORIG_LOOPBACK_TX
+        jp nz,FAIL_ORIG_ACCEPT_DATA
+        ld hl,ORIG_LOOPBACK_RX
+        ld de,ORIG_LOOPBACK_TX
+        ld b,ORIG_LOOPBACK_TX_END-ORIG_LOOPBACK_TX
+ORIG_ACCEPT_COMPARE:
+        ld a,(de)
+        cp (hl)
+        jp nz,FAIL_ORIG_ACCEPT_DATA
+        inc de
+        inc hl
+        djnz ORIG_ACCEPT_COMPARE
+        ld hl,MSG_ORIG_ACCEPT_DATA
+        call EFPRINT
+
+        ; Close the accepted connection, client, then the re-armed listener.
+        ld a,(ORIG_ACCEPT_FD)
+        ld hl,$3E03             ; CLOSE accepted connection
+        call $3FFA
+        jp c,FAIL_ORIG_ACCEPT_CLOSE
+        ld a,(ORIG_LOOPBACK_CLIENT_FD)
+        ld hl,$3E03             ; CLOSE loopback client
+        call $3FFA
+        jp c,FAIL_ORIG_ACCEPT_CLOSE
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E03             ; CLOSE replacement listener
+        call $3FFA
+        jp c,FAIL_ORIG_ACCEPT_CLOSE
+        ld hl,MSG_ORIG_ACCEPT_CLOSE
         call EFPRINT
 
         ; The next direct-register IPRAW test also starts with PAGEIN on
@@ -3303,6 +3436,36 @@ FAIL_ORIG_POLLALL:
 FAIL_ORIG_LISTEN_CLOSE:
         ld hl,ERR_ORIG_LISTEN_CLOSE
         jp REPORT_FAIL
+FAIL_ORIG_LOOPBACK_OPEN:
+        ld hl,ERR_ORIG_LOOPBACK_OPEN
+        jp REPORT_FAIL
+FAIL_ORIG_LOOPBACK_CONNECT:
+        ld hl,ERR_ORIG_LOOPBACK_CONNECT
+        jp REPORT_FAIL
+FAIL_ORIG_ACCEPT:
+        ld hl,ERR_ORIG_ACCEPT
+        jp REPORT_FAIL
+FAIL_ORIG_ACCEPT_LISTENER:
+        ld hl,ERR_ORIG_ACCEPT_LISTENER
+        jp REPORT_FAIL
+FAIL_ORIG_LOOPBACK_SEND:
+        ld hl,ERR_ORIG_LOOPBACK_SEND
+        jp REPORT_FAIL
+FAIL_ORIG_LOOPBACK_TIMEOUT:
+        ld hl,ERR_ORIG_LOOPBACK_TIMEOUT
+        jp REPORT_FAIL
+FAIL_ORIG_ACCEPT_POLL:
+        ld hl,ERR_ORIG_ACCEPT_POLL
+        jp REPORT_FAIL
+FAIL_ORIG_ACCEPT_RECV:
+        ld hl,ERR_ORIG_ACCEPT_RECV
+        jp REPORT_FAIL
+FAIL_ORIG_ACCEPT_DATA:
+        ld hl,ERR_ORIG_ACCEPT_DATA
+        jp REPORT_FAIL
+FAIL_ORIG_ACCEPT_CLOSE:
+        ld hl,ERR_ORIG_ACCEPT_CLOSE
+        jp REPORT_FAIL
 
 MSG_ORIG_LISTEN:
         db "ORIGINAL ROM BIND / LISTEN: OK",13,10,0
@@ -3314,6 +3477,16 @@ MSG_ORIG_POLLALL:
         db "ORIGINAL ROM POLLALL NOT-READY: OK",13,10,0
 MSG_ORIG_LISTEN_CLOSE:
         db "ORIGINAL ROM LISTEN SOCKET CLOSE: OK",13,10,0
+MSG_ORIG_LOOPBACK_CONNECT:
+        db "ORIGINAL ROM TCP LOOPBACK CONNECT: OK",13,10,0
+MSG_ORIG_ACCEPT:
+        db "ORIGINAL ROM TCP ACCEPT: OK",13,10,0
+MSG_ORIG_ACCEPT_LISTENER:
+        db "ORIGINAL ROM TCP ACCEPT LISTENER RE-ARM: OK",13,10,0
+MSG_ORIG_ACCEPT_DATA:
+        db "ORIGINAL ROM TCP ACCEPTED DATA: OK",13,10,0
+MSG_ORIG_ACCEPT_CLOSE:
+        db "ORIGINAL ROM TCP ACCEPT / CLIENT / LISTENER CLOSE: OK",13,10,0
 
 ERR_ORIG_LISTEN_OPEN:
         db "FAIL: ORIGINAL ROM LISTEN SOCKET OPEN",13,10,0
@@ -3329,6 +3502,38 @@ ERR_ORIG_POLLALL:
         db "FAIL: ORIGINAL ROM POLLALL NOT-READY",13,10,0
 ERR_ORIG_LISTEN_CLOSE:
         db "FAIL: ORIGINAL ROM LISTEN SOCKET CLOSE",13,10,0
+ERR_ORIG_LOOPBACK_OPEN:
+        db "FAIL: ORIGINAL ROM TCP LOOPBACK SOCKET OPEN",13,10,0
+ERR_ORIG_LOOPBACK_CONNECT:
+        db "FAIL: ORIGINAL ROM TCP LOOPBACK CONNECT",13,10,0
+ERR_ORIG_ACCEPT:
+        db "FAIL: ORIGINAL ROM TCP ACCEPT",13,10,0
+ERR_ORIG_ACCEPT_LISTENER:
+        db "FAIL: ORIGINAL ROM TCP ACCEPT LISTENER RE-ARM",13,10,0
+ERR_ORIG_LOOPBACK_SEND:
+        db "FAIL: ORIGINAL ROM TCP LOOPBACK SEND",13,10,0
+ERR_ORIG_LOOPBACK_TIMEOUT:
+        db "FAIL: ORIGINAL ROM TCP ACCEPTED DATA TIMEOUT",13,10,0
+ERR_ORIG_ACCEPT_POLL:
+        db "FAIL: ORIGINAL ROM TCP ACCEPT POLLFD RECV",13,10,0
+ERR_ORIG_ACCEPT_RECV:
+        db "FAIL: ORIGINAL ROM TCP ACCEPT RECV",13,10,0
+ERR_ORIG_ACCEPT_DATA:
+        db "FAIL: ORIGINAL ROM TCP ACCEPTED DATA MISMATCH",13,10,0
+ERR_ORIG_ACCEPT_CLOSE:
+        db "FAIL: ORIGINAL ROM TCP ACCEPT / CLIENT / LISTENER CLOSE",13,10,0
+
+ORIG_LOOPBACK_CLIENT_FD:
+        ds 1
+ORIG_ACCEPT_FD:
+        ds 1
+ORIG_LOOPBACK_IP:
+        db 127,0,0,1
+ORIG_LOOPBACK_TX:
+        db "P140"
+ORIG_LOOPBACK_TX_END:
+ORIG_LOOPBACK_RX:
+        ds 4
 
 ORIG_POLL_FDS:
         ds 1
