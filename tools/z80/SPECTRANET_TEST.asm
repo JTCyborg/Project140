@@ -3184,6 +3184,7 @@ TNFS_PUBLIC_FILE_TEST:
 
         ; Report the actual byte count and first eight payload bytes before
         ; validating them. This distinguishes a short read from bad data.
+        push bc
         ld a,b
         call EFHEXBYTE
         ld a,c
@@ -3199,6 +3200,7 @@ TNFS_FILE_DUMP_LOOP:
         out ($EF),a
         inc hl
         djnz TNFS_FILE_DUMP_LOOP
+        pop bc
         ld a,13
         out ($EF),a
         ld a,10
