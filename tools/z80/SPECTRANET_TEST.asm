@@ -225,6 +225,17 @@ ORIG_DNS_CHECK_ADDRESS:
         ld ($1400),a            ; Sn_MR = IPRAW
         ld a,$01
         ld ($1401),a            ; Sn_CR = OPEN
+        ; W5100 commands are serviced by the emulator's frame update.
+        ; Wait for Sn_CR to clear before checking the resulting Sn_SR.
+        ld b,100
+IPRAW_OPEN_WAIT:
+        ld a,($1401)
+        or a
+        jr z,IPRAW_OPEN_CHECK
+        call WAIT_TICK
+        djnz IPRAW_OPEN_WAIT
+        jp FAIL_IPRAW_OPEN
+IPRAW_OPEN_CHECK:
         ld a,($1403)
         cp $32
         jp z,IPRAW_OPEN_OK
