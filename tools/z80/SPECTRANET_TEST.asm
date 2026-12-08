@@ -1140,32 +1140,56 @@ MULTI_REPLY_READY:
         ld hl,MSG_MULTI_CLOSE
         call EFPRINT
 
-        ; Passive TCP test: wait for a host-side client on 127.0.0.1:50002.
+        ; Two simultaneous passive TCP listeners: host clients connect to
+        ; 127.0.0.1:50002 and 127.0.0.1:50003, each sends PING and expects PONG.
+        ; Configure socket 0 listener on port C352h (50002).
         ld a,$01
-        ld ($1400),a            ; S0 TCP
+        ld ($1400),a
         ld a,$C3
-        ld ($1404),a            ; local port C352h = 50002
+        ld ($1404),a
         ld a,$52
         ld ($1405),a
         ld a,$01
-        ld ($1401),a            ; OPEN
+        ld ($1401),a            ; S0 OPEN
         ld a,($1403)
         cp $13
         jp nz,FAIL_LISTEN_OPEN
         ld a,$02
-        ld ($1401),a            ; LISTEN
+        ld ($1401),a            ; S0 LISTEN
         ld a,($1403)
+        cp $14
+        jp nz,FAIL_LISTEN_START
+
+        ; Configure socket 1 listener on port C353h (50003).
+        ld a,$01
+        ld ($1500),a
+        ld a,$C3
+        ld ($1504),a
+        ld a,$53
+        ld ($1505),a
+        ld a,$01
+        ld ($1501),a            ; S1 OPEN
+        ld a,($1503)
+        cp $13
+        jp nz,FAIL_LISTEN_OPEN
+        ld a,$02
+        ld ($1501),a            ; S1 LISTEN
+        ld a,($1503)
         cp $14
         jp nz,FAIL_LISTEN_START
         ld hl,MSG_LISTEN_READY
         call EFPRINT
 
-        ; Allow about a minute for the host-side client to be started.
+        ; Wait for both host clients to be accepted.
         ld bc,1600
 WAIT_LISTEN_ACCEPT:
         ld a,($1403)
         cp $17
-        jr z,LISTEN_ACCEPTED
+        jr nz,WAIT_LISTEN_ACCEPT_DELAY
+        ld a,($1503)
+        cp $17
+        jr z,LISTEN_BOTH_ACCEPTED
+WAIT_LISTEN_ACCEPT_DELAY:
         call WAIT_TICK
         dec bc
         ld a,b
@@ -1173,22 +1197,36 @@ WAIT_LISTEN_ACCEPT:
         jr nz,WAIT_LISTEN_ACCEPT
         jp FAIL_LISTEN_TIMEOUT
 
-LISTEN_ACCEPTED:
+LISTEN_BOTH_ACCEPTED:
         ld hl,MSG_LISTEN_ACCEPT
         call EFPRINT
-        ld b,100
+
+        ; Wait for four PING bytes on each accepted connection.
+        ld bc,400
 WAIT_LISTEN_RX:
         ld a,($1426)
         or a
-        jr nz,LISTEN_RX_READY
+        jr nz,CHECK_LISTEN_RX1
         ld a,($1427)
         cp 4
+        jr c,WAIT_LISTEN_RX_DELAY
+CHECK_LISTEN_RX1:
+        ld a,($1526)
+        or a
+        jr nz,LISTEN_RX_READY
+        ld a,($1527)
+        cp 4
         jr nc,LISTEN_RX_READY
+WAIT_LISTEN_RX_DELAY:
         call WAIT_TICK
-        djnz WAIT_LISTEN_RX
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_LISTEN_RX
         jp FAIL_LISTEN_RX_TIMEOUT
 
 LISTEN_RX_READY:
+        ; Verify socket 0 PING at RX page 46h offset 2000h.
         ld a,$46
         ld bc,$013B
         out (c),a
@@ -1205,15 +1243,35 @@ LISTEN_RX_READY:
         cp 'G'
         jp nz,FAIL_LISTEN_DATA
 
-        ; Commit consumption of the four-byte PING.
+        ; Verify socket 1 PING at RX page 46h offset 2800h.
+        ld a,($2800)
+        cp 'P'
+        jp nz,FAIL_LISTEN_DATA
+        ld a,($2801)
+        cp 'I'
+        jp nz,FAIL_LISTEN_DATA
+        ld a,($2802)
+        cp 'N'
+        jp nz,FAIL_LISTEN_DATA
+        ld a,($2803)
+        cp 'G'
+        jp nz,FAIL_LISTEN_DATA
+
+        ; Commit consumption independently on both sockets.
         xor a
         ld ($1428),a
         ld a,4
         ld ($1429),a
         ld a,$40
-        ld ($1401),a            ; RECV
+        ld ($1401),a            ; S0 RECV
+        xor a
+        ld ($1528),a
+        ld a,4
+        ld ($1529),a
+        ld a,$40
+        ld ($1501),a            ; S1 RECV
 
-        ; Write PONG to socket 0 TX buffer and send it back.
+        ; Write independent PONG payloads to TX page 44h offsets 2000h/2800h.
         ld a,$44
         ld bc,$013B
         out (c),a
@@ -1221,19 +1279,37 @@ LISTEN_RX_READY:
         ld de,$2000
         ld bc,4
         ldir
+        ld hl,LISTEN_PONG
+        ld de,$2800
+        ld bc,4
+        ldir
         xor a
         ld ($1424),a
         ld a,4
         ld ($1425),a
-        ld a,$20
-        ld ($1401),a            ; SEND
+        xor a
+        ld ($1524),a
+        ld a,4
+        ld ($1525),a
 
+        ; Queue both sends before waiting for either completion.
+        ld a,$20
+        ld ($1401),a            ; S0 SEND
+        ld a,$20
+        ld ($1501),a            ; S1 SEND
         ld b,100
 WAIT_LISTEN_SEND:
         ld a,($1402)
         and $10
+        jr z,CHECK_LISTEN_SEND1
+        ld a,($1502)
+        and $10
         jr nz,LISTEN_SEND_READY
+CHECK_LISTEN_SEND1:
         ld a,($1402)
+        and $08
+        jp nz,FAIL_LISTEN_SEND
+        ld a,($1502)
         and $08
         jp nz,FAIL_LISTEN_SEND
         call WAIT_TICK
@@ -1243,9 +1319,15 @@ WAIT_LISTEN_SEND:
 LISTEN_SEND_READY:
         ld hl,MSG_LISTEN_SEND
         call EFPRINT
+
         ld a,$10
-        ld ($1401),a            ; CLOSE
+        ld ($1401),a            ; S0 CLOSE
         ld a,($1403)
+        or a
+        jp nz,FAIL_LISTEN_CLOSE
+        ld a,$10
+        ld ($1501),a            ; S1 CLOSE
+        ld a,($1503)
         or a
         jp nz,FAIL_LISTEN_CLOSE
         ld hl,MSG_LISTEN_CLOSE
@@ -1460,13 +1542,13 @@ MSG_MULTI_RECV:
 MSG_MULTI_CLOSE:
         db "W5100 FOUR TCP SOCKETS: CLOSED",13,10,0
 MSG_LISTEN_READY:
-        db "W5100 TCP PASSIVE LISTEN: READY ON 50002",13,10,0
+        db "W5100 TWO TCP PASSIVE LISTENERS: READY",13,10,0
 MSG_LISTEN_ACCEPT:
-        db "W5100 TCP PASSIVE LISTEN: CLIENT ACCEPTED",13,10,0
+        db "W5100 TWO TCP PASSIVE LISTENERS: CLIENTS ACCEPTED",13,10,0
 MSG_LISTEN_SEND:
-        db "W5100 TCP PASSIVE LISTEN: PONG SENT",13,10,0
+        db "W5100 TWO TCP PASSIVE SOCKETS: PONG SENT",13,10,0
 MSG_LISTEN_CLOSE:
-        db "W5100 TCP PASSIVE LISTEN: CLOSED",13,10,0
+        db "W5100 TWO TCP PASSIVE SOCKETS: CLOSED",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
