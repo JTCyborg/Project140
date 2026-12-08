@@ -149,6 +149,40 @@ START:
         or b
         jp z,FAIL_GATEWAY
 
+        ; Exercise the original R1002.1 GETHOSTBYNAME API. The ROM keeps
+        ; its DNS resolver addresses in fixed SRAM at 3F39h; seed the first
+        ; resolver from the host gateway exposed by the W5100 GAR overlay.
+        ld a,($1001)
+        ld ($3F39),a
+        ld a,($1002)
+        ld ($3F3A),a
+        ld a,($1003)
+        ld ($3F3B),a
+        ld a,($1004)
+        ld ($3F3C),a
+
+        ; GETHOSTBYNAME takes HL=hostname, DE=4-byte result buffer.
+        ; Use IXCALL because HL is an argument, not the jump-table target.
+        ld hl,ROM_DNS_HOSTNAME
+        ld de,ROM_DNS_RESULT
+        ld ix,$3E27
+        call $3FFD
+        jp c,FAIL_ORIG_GETHOSTBYNAME
+        or a
+        jp nz,FAIL_ORIG_GETHOSTBYNAME
+
+        ; A successful lookup must return a non-zero IPv4 address.
+        ld hl,ROM_DNS_RESULT
+        ld b,4
+        xor a
+ORIG_DNS_CHECK_ADDRESS:
+        or (hl)
+        inc hl
+        djnz ORIG_DNS_CHECK_ADDRESS
+        jp z,FAIL_ORIG_GETHOSTBYNAME
+        ld hl,MSG_ORIG_GETHOSTBYNAME
+        call EFPRINT
+
         ; W5100 IPRAW mode with ICMP protocol.
         ld a,($1001)
         ld ($140C),a            ; Sn_DIPR = gateway
@@ -2153,6 +2187,9 @@ FAIL_ORIG_SOCKET_STATE:
 FAIL_ORIG_SOCKET_CLOSE:
         ld hl,ERR_ORIG_SOCKET_CLOSE
         jp REPORT_FAIL
+FAIL_ORIG_GETHOSTBYNAME:
+        ld hl,ERR_ORIG_GETHOSTBYNAME
+        jp REPORT_FAIL
 FAIL_PAGE_A:
         ld hl,ERR_PAGE_A
         jp REPORT_FAIL
@@ -2400,6 +2437,8 @@ MSG_ORIG_SOCKET_OPEN:
         db "ORIGINAL ROM SOCKET / W5100 UDP OPEN: OK",13,10,0
 MSG_ORIG_SOCKET_CLOSE:
         db "ORIGINAL ROM CLOSE / W5100 SOCKET CLOSED: OK",13,10,0
+MSG_ORIG_GETHOSTBYNAME:
+        db "ORIGINAL ROM GETHOSTBYNAME EXAMPLE.COM: OK",13,10,0
 MSG_PAGE_A:
         db "PAGE A BUFFER MAP: OK",13,10,0
 MSG_PAGE_B:
@@ -2491,6 +2530,8 @@ ERR_ORIG_SOCKET_STATE:
         db "FAIL: ORIGINAL ROM SOCKET UDP STATE",13,10,0
 ERR_ORIG_SOCKET_CLOSE:
         db "FAIL: ORIGINAL ROM SOCKET CLOSE",13,10,0
+ERR_ORIG_GETHOSTBYNAME:
+        db "FAIL: ORIGINAL ROM GETHOSTBYNAME / DNS LOOKUP",13,10,0
 ERR_PAGE_A:
         db "FAIL: PAGE A BUFFER MAP",13,10,0
 ERR_PAGE_B:
@@ -2639,6 +2680,10 @@ DNS_QUERY2:
         db $07,"example",$03,"com",$00,$00,$01,$00,$01
 DNS_QUERY2_END:
 
+ROM_DNS_HOSTNAME:
+        db "example.com",0
+ROM_DNS_RESULT:
+        ds 4
 ORIGINAL_SOCKET_FD:
         ds 1
 TCP_IP:
