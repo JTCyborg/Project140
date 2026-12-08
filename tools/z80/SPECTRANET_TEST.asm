@@ -2846,6 +2846,11 @@ ORIGINAL_UDP_API_TEST:
         ld (ORIG_UDP_INFO+2),a
         ld a,($1004)
         ld (ORIG_UDP_INFO+3),a
+        ; Preserve the destination because RECVFROM replaces the info block.
+        ld hl,ORIG_UDP_INFO
+        ld de,ORIG_UDP_EXPECTED_IP
+        ld bc,4
+        ldir
         ; Restore the ROM's normal page-A mapping before IXCALL.
         ld a,$1F
         ld bc,$003B
@@ -2901,13 +2906,7 @@ ORIG_UDP_REPLY_READY:
 
         ; The source must match the gateway address used by SENDTO.
         ld hl,ORIG_UDP_INFO
-        ld de,ORIG_UDP_INFO+8
-        ld bc,4
-        ldir
-        ; RECVFROM overwrote the first four bytes with the source address.
-        ; Compare against the saved destination copy.
-        ld hl,ORIG_UDP_INFO
-        ld de,ORIG_UDP_INFO+8
+        ld de,ORIG_UDP_EXPECTED_IP
         ld b,4
 ORIG_UDP_CHECK_SOURCE:
         ld a,(de)
@@ -3014,6 +3013,8 @@ ERR_ORIG_UDP_CLOSE:
 
 ORIG_UDP_INFO:
         ds 8
+ORIG_UDP_EXPECTED_IP:
+        ds 4
 ORIG_UDP_RX:
         ds 64
 UDPTestEnd:
