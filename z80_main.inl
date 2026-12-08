@@ -875,8 +875,21 @@ void z80loop()
               !(comp.pFF77 & 0x20)))
       {
          const unsigned char int_vector = cpu.IntVec();
-         if (spectranet_int) {
-            printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\n", int_vector);
+         if (spectranet_int && spectranet_irq_trace_count < 64) {
+            const unsigned pc_before = cpu.pc & 0xFFFF;
+            const unsigned sp_before = cpu.sp & 0xFFFF;
+            unsigned target = 0x0038;
+            unsigned table = 0;
+            unsigned char table_lo = 0, table_hi = 0;
+            if (cpu.im >= 2) {
+               table = (((unsigned)cpu.i << 8) | int_vector) & 0xFFFF;
+               table_lo = cpu.MemIf->rm(table);
+               table_hi = cpu.MemIf->rm((table + 1) & 0xFFFF);
+               target = (unsigned)table_lo | ((unsigned)table_hi << 8);
+            }
+            printf("Spectranet: IRQ TRACE #%02u PC=%04X SP=%04X I=%02X IM=%u VEC=%02X TABLE=%04X ENTRY=%02X%02X TARGET=%04X\n",
+               ++spectranet_irq_trace_count, pc_before, sp_before, cpu.i,
+               cpu.im, int_vector, table, table_hi, table_lo, target);
             fflush(stdout);
          }
          handle_int(&cpu, int_vector);
