@@ -6,40 +6,49 @@ Project140 uses the original **spectrumero/spectranet R1002.1** firmware sources
 - Revision: R1002.1 (commit `3aff96579df433ffffd66ef807a44bc83d932ad3`)
 - Upstream build instructions: `tools/spectranet-src/README.TXT`
 
-## Recommended build: GitHub Actions
+## Build
 
-No Linux distribution, WSL, Ubuntu, MSYS2, or Z80 toolchain needs to be installed on the development PC. The repository workflow builds the pinned upstream sources in a temporary Debian environment and publishes the ROM as an artifact.
+The recommended build is GitHub Actions. No Linux distribution, WSL, Ubuntu, MSYS2, or Z80 toolchain needs to be installed on the development PC.
 
 1. Open [Build Spectranet Flash ROM](https://github.com/JTCyborg/Project140/actions/workflows/build-spectranet-rom.yml).
-2. Select **Run workflow** and the `feature/spectranet` branch if a manual run is needed. A push to that branch affecting the firmware build files also starts the workflow automatically.
+2. A push affecting the firmware build script starts the workflow automatically. You can also select **Run workflow** and `feature/spectranet`.
 3. Open the completed run and download the `spectranet-rom-r1002.1` artifact.
-4. Extract `spectranet.rom` into `Project140\\x32\\`.
+4. Extract `spectranet.rom` into `Project140\\x32\\`, replacing the previous image.
 
-The batch helper `tools\\Build-Spectranet-ROM.bat` checks for a complete local GNU Z80 COFF toolchain first. If it is not installed, it opens the workflow page instead of asking for WSL or Ubuntu.
+The batch helper `tools\\Build-Spectranet-ROM.bat` checks for a complete local GNU Z80 COFF toolchain first. If it is not installed, it opens the workflow page.
 
-## Optional local build
+## Project140 emulator image layout
 
-The upstream project supports Unix-like build environments, including Windows with Cygwin or MinGW. However, the required `z80-unknown-coff-*` tools are a separate Z80-target GNU binutils toolchain; ordinary MSVC and the standard MSYS2 binutils package do not provide them.
-
-If a POSIX-like shell and all of the following tools are already on `PATH`, the shell script can build locally:
-
-- `make`, `perl`, `python3`
-- `z80-unknown-coff-as`, `z80-unknown-coff-ld`, `z80-unknown-coff-ar`, `z80-unknown-coff-ranlib`
-
-Run `bash tools/build_spectranet_rom.sh` from the repository root.
-
-## Flash image layout
-
-The output is exactly 128 KiB (the modeled SST39SF010A capacity), initialized to erased Flash value `0xFF`. The upstream build products are packed according to the original `installer/baseinst.asm` write sequence:
+The output is exactly 128 KiB (the modeled SST39SF010A capacity), initialized to erased Flash value `0xFF`.
 
 | Physical Flash offset | Contents |
 | ---: | --- |
-| `0x0000` | `page0.bin` |
-| `0x1000` | `page1.bin` |
-| `0x2000` | `page2.bin` |
-| `0x3000` | `page3.bin` |
-| `0x3F00` | `jumptable.bin` |
+| `0x0000` | Original ROM page 0 |
+| `0x1000` | Original ROM page 1 |
+| `0x2000` | Original ROM page 2 |
+| `0x3000` | Original ROM page 3 and TNFS module |
+| `0x3F00` | Original jump table |
+| `0x4000` | Original CONFIG module (ROM ID `FE`) |
+| `0x5000` | Original BASEXT module (ROM ID `FD`) |
+| `0x1F000` | Filesystem configuration section |
+| `0x1FF00` | Network configuration block |
 
-The jump table is separate upstream output and is placed at physical page 3 offset `0xF00`, matching the installer's write to address `0x2F00` after selecting Flash page 3. Remaining Flash space stays erased (`0xFF`).
+The CONFIG module is required by the TNFS automounter. BASEXT provides the normal Spectranet BASIC extensions and the post-BASIC `F_boot` routine. Both are separate upstream module outputs; packing only pages 0-3 is not sufficient for Spectranet autoboot.
 
-The build script rejects page outputs that exceed their assigned regions. It does not modify the Spectranet emulator implementation, the test TRD, or `emul.ini`. The generated `x32\\spectranet.rom` is already ignored by the repository's `.gitignore`.
+## Default TNFS autoboot
+
+The generated image is configured using the original R1002.1 configuration data format:
+
+- Filesystem 0 URL: `tnfs://tnfs.millhill.org`
+- Autoboot: enabled
+- At startup, the original ROM mounts filesystem 0 and BASEXT attempts to load and run its `boot.zx` BASIC program.
+
+This is the Spectranet's native autoboot path. No TR-DOS disk, synthetic BASIC loader, or keyboard command is involved. To use another TNFS server, change the URL in the packer section of `tools/build_spectranet_rom.sh` and rebuild.
+
+The network configuration block at `0x1FF00` is kept as supplied by the upstream image; the emulator's W5100 network integration provides the active host-side network settings.
+
+## Inspection
+
+Run `Inspect-Spectranet-Flash.bat` after extracting the artifact. It checks the TNFS, CONFIG and BASEXT module headers and reports the filesystem URL and autoboot flag from Flash.
+
+The build script rejects modules that exceed a 4 KiB page or have invalid module headers. Unused Flash pages remain filled with `0xFF`.
