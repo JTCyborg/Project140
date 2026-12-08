@@ -227,7 +227,26 @@ ORIG_DNS_CHECK_ADDRESS:
         ld ($1401),a            ; Sn_CR = OPEN
         ld a,($1403)
         cp $32
-        jp nz,FAIL_IPRAW_OPEN
+        jp z,IPRAW_OPEN_OK
+        ; Capture the socket registers before reporting the failure.
+        ld hl,MSG_IPRAW_DIAG
+        call EFPRINT
+        ld a,($1400)            ; Sn_MR
+        call EFHEXBYTE
+        ld a,($1401)            ; Sn_CR
+        call EFHEXBYTE
+        ld a,($1403)            ; Sn_SR
+        call EFHEXBYTE
+        ld a,($1402)            ; Sn_IR
+        call EFHEXBYTE
+        ld a,($1414)            ; Sn_PROTO
+        call EFHEXBYTE
+        ld a,13
+        out ($EF),a
+        ld a,10
+        out ($EF),a
+        jp FAIL_IPRAW_OPEN
+IPRAW_OPEN_OK:
         ld hl,MSG_IPRAW_OPEN
         call EFPRINT
 
@@ -2466,6 +2485,33 @@ EFPRINT:
         out ($EF),a
         jr EFPRINT
 
+; Print A as two hexadecimal digits through Port #EF.
+EFHEXBYTE:
+        push bc
+        ld b,a
+        rrca
+        rrca
+        rrca
+        rrca
+        call EFHEXNIBBLE
+        ld a,b
+        and $0F
+        call EFHEXNIBBLE
+        pop bc
+        ret
+
+EFHEXNIBBLE:
+        and $0F
+        cp 10
+        jr c,EFHEX_DIGIT
+        add a,'A'-10
+        jr EFHEX_OUT
+EFHEX_DIGIT:
+        add a,'0'
+EFHEX_OUT:
+        out ($EF),a
+        ret
+
 ; Print a zero-terminated string through the original Spectranet ROM API.
 ; Preserve HL because callers may reuse the same message for Port #EF.
 SCREENPRINT:
@@ -2675,6 +2721,8 @@ ERR_COMMON:
         db "FAIL: W5100 COMMON REGISTER R/W",13,10,0
 ERR_GATEWAY:
         db "FAIL: NO ACTIVE WIFI DEFAULT GATEWAY",13,10,0
+MSG_IPRAW_DIAG:
+        db "IPRAW REG MR/CR/SR/IR/PROTO=",0
 ERR_IPRAW_OPEN:
         db "FAIL: W5100 IPRAW SOCKET OPEN",13,10,0
 ERR_IPRAW_SEND:
