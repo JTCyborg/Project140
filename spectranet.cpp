@@ -267,6 +267,21 @@ namespace
         if (s == INVALID_SOCKET)
             return INVALID_SOCKET;
 
+        // Multiple W5100 sockets may legitimately use the same local UDP
+        // port. Windows otherwise rejects the second bind with WSAEADDRINUSE,
+        // which makes the emulated hardware report a false Sn_IR_TIMEOUT.
+        // Match the W5100 socket model by allowing UDP port sharing.
+        if (type == SOCK_DGRAM)
+        {
+            BOOL reuse_address = TRUE;
+            if (setsockopt(s, SOL_SOCKET, SO_REUSEADDR,
+                (const char*)&reuse_address, sizeof(reuse_address)) == SOCKET_ERROR)
+            {
+                closesocket(s);
+                return INVALID_SOCKET;
+            }
+        }
+
         u_long nonblocking = 1;
         if (ioctlsocket(s, FIONBIO, &nonblocking) == SOCKET_ERROR)
         {
