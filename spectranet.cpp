@@ -1182,6 +1182,12 @@ namespace
                             (unsigned)(tnfs[0] | (tnfs[1] << 8)),
                             tnfs[2], tnfs[3], received >= 5 ? tnfs[4] : 0,
                             received);
+                        // Trace guest firmware after a TNFS response arrives.
+                        // The startup trace ends before the MOUNT reply is processed.
+                        g_tnfs_trace_active = true;
+                        g_tnfs_trace_count = 0;
+                        spectranet_debug_printf(
+                            "Spectranet: TNFS response received; tracing next 256 M1 fetches\\n");
                         const unsigned dump_length = received < 64 ?
                             (unsigned)received : 64U;
                         char dump[64 * 3 + 1];
