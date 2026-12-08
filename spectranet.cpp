@@ -558,7 +558,7 @@ namespace
         const unsigned char virtual_mac[6] = { 0x02, 0x50, 0x31, 0x40, 0x00, 0x01 };
         memcpy(g_flash + base + 0x08, virtual_mac, sizeof(virtual_mac));
         memcpy(g_flash + base + 0x0E, g_host_ipv4, 4);
-        g_flash[base + 0x12] = 0x01; // INIT_STATICIP: use host-derived settings
+        g_flash[base + 0x12] = 0x02; // INIT_STATICIP is bit number 1 (BIT 1, not a mask)
         memcpy(g_flash + base + 0x13, "PROJECT140", 10);
         g_flash[base + 0x1D] = 0;
         memcpy(g_flash + base + 0x24, g_host_dns, 8);
