@@ -696,34 +696,61 @@ TCP_CONNECTED:
         ld hl,MSG_TCP_CONNECT
         call EFPRINT
 
-        ; Send a plain HTTP/1.0 request over the established TCP socket.
+        ; Send one HTTP POST in two TCP SEND operations. The first 2032
+        ; bytes advance the hardware TX_RD from 0000h to 07F0h. The final
+        ; 56 bytes then cross the 2 KiB ring boundary (27F0h -> 2000h).
         ld a,$44
         ld bc,$013B
         out (c),a
-        ; Place the 56-byte HTTP request across the 2 KiB TX ring boundary.
-        ; The first 16 bytes occupy 27F0h-27FFh; the remaining 40 wrap to
-        ; 2000h-2027h. TX_RD=07F0h and TX_WR=0828h describe that wrapped span.
-        ld hl,TCP_REQUEST
+        ld hl,TCP_POST_REQUEST
+        ld de,$2000
+        ld bc,2032
+        ldir
+        ld a,$07
+        ld ($1424),a            ; TX_WR = 07F0h
+        ld a,$F0
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; SEND first 2032 bytes
+
+        ld b,100
+WAIT_TCP_SEND_FIRST:
+        ld a,($1402)
+        and $10                 ; SEND_OK
+        jr nz,TCP_SEND_FIRST_READY
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_TCP_SEND
+        call WAIT_TICK
+        djnz WAIT_TCP_SEND_FIRST
+        jp FAIL_TCP_SEND
+TCP_SEND_FIRST_READY:
+        ld a,($1422)
+        cp $07
+        jp nz,FAIL_TCP_WRAP
+        ld a,($1423)
+        cp $F0
+        jp nz,FAIL_TCP_WRAP
+        ld a,$10
+        ld ($1402),a            ; Clear SEND_OK before the wrapped send
+
+        ld hl,TCP_POST_REQUEST+2032
         ld de,$27F0
         ld bc,16
         ldir
-        ld hl,TCP_REQUEST+16
+        ld hl,TCP_POST_REQUEST+2048
         ld de,$2000
-        ld bc,TCP_REQUEST_END-TCP_REQUEST-16
+        ld bc,40
         ldir
-        ld a,$07
-        ld ($1422),a            ; TX_RD = 07F0h
-        ld a,$F0
-        ld ($1423),a
         ld a,$08
         ld ($1424),a            ; TX_WR = 0828h
         ld a,$28
         ld ($1425),a
         ld a,$20
-        ld ($1401),a            ; SEND wrapped 56-byte HTTP request
+        ld ($1401),a            ; SEND final 56 bytes across ring boundary
 
         ld b,100
-WAIT_TCP_SEND:
+WAIT_TCP_SEND_WRAP:
         ld a,($1402)
         and $10                 ; SEND_OK
         jr nz,TCP_SEND_READY
@@ -731,10 +758,10 @@ WAIT_TCP_SEND:
         and $08
         jp nz,FAIL_TCP_SEND
         call WAIT_TICK
-        djnz WAIT_TCP_SEND
+        djnz WAIT_TCP_SEND_WRAP
         jp FAIL_TCP_SEND
 TCP_SEND_READY:
-        ; SEND_OK is issued only after all 56 bytes have advanced TX_RD.
+        ; The wrapped send must advance TX_RD from 07F0h to 0828h.
         ld a,($1422)
         cp $08
         jp nz,FAIL_TCP_WRAP
@@ -1912,7 +1939,7 @@ MSG_UDP_MULTI_CLOSE:
 MSG_TCP_CONNECT:
         db "W5100 EXTERNAL TCP CONNECT TO EXAMPLE.COM: OK",13,10,0
 MSG_TCP_SEND:
-        db "W5100 TCP TX RING WRAP / HTTP REQUEST: OK",13,10,0
+        db "W5100 TCP TX RING WRAP / HTTP POST: OK",13,10,0
 MSG_TCP_RECV:
         db "W5100 EXTERNAL TCP HTTP RESPONSE: OK",13,10,0
 MSG_TCP_PARTIAL:
@@ -2058,11 +2085,15 @@ RX_TOTAL_HI:
         ds 1
 RX_TOTAL_LO:
         ds 1
-TCP_REQUEST:
-        db "GET / HTTP/1.0",13,10
+; 79-byte header + 2009-byte body = 2088 bytes. The first 2032
+; bytes are sent before the remaining 56 bytes wrap around the TX ring.
+TCP_POST_REQUEST:
+        db "POST / HTTP/1.0",13,10
         db "Host: example.com",13,10
+        db "Content-Length: 2009",13,10
         db "Connection: close",13,10,13,10
-TCP_REQUEST_END:
+        defs 2009,65
+TCP_POST_REQUEST_END:
 
 TCP_MULTI_REQUEST0:
         db "GET /?socket=0 HTTP/1.0",13,10
