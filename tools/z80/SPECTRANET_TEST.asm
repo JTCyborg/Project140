@@ -3,7 +3,8 @@
 ; The test reports every checkpoint through emulator Port #EF.
 ;
 ; Checks:
-;   1. Physical W5100 TX/RX buffer page mapping through page A and page B.
+;   1. Original R1002.1 HLCALL/IXCALL dispatch and socket()/close() API.
+;   2. Physical W5100 TX/RX buffer page mapping through page A and page B.
 ;   2. W5100 VERSIONR (51h) and common-register read/write.
 ;   3. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
 ;   4. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
@@ -44,6 +45,8 @@ START:
         jp c,FAIL_ORIG_SOCKET_OPEN
         cp 4
         jp nc,FAIL_ORIG_SOCKET_OPEN
+        or a                    ; reset initializes the first free fd to zero
+        jp nz,FAIL_ORIG_SOCKET_OPEN
         ld (ORIGINAL_SOCKET_FD),a
 
         ; Inspect the hardware state after the original API returns.
