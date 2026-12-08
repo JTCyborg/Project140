@@ -2452,6 +2452,15 @@ EFPRINT:
         out ($EF),a
         jr EFPRINT
 
+; Print a zero-terminated string through the original Spectranet ROM API.
+; Preserve HL because callers may reuse the same message for Port #EF.
+SCREENPRINT:
+        push hl
+        ld ix,$3E2D                ; original PRINT42 jump-table entry
+        call $3FFD                 ; IXCALL
+        pop hl
+        ret
+
 MSG:
         db 13,10,"PROJECT140 SPECTRANET TEST START",13,10,0
 MSG_ROM_API_SCREEN:
@@ -2548,6 +2557,33 @@ MSG_Z80_UDP_IRQ:
         db "W5100 Z80 IM2 UDP RECV /INT: OK",13,10,0
 MSG_Z80_IRQ:
         db "W5100 Z80 IM2 ALL INTERRUPT SOURCES: OK",13,10,0
+SCREEN_TNFS_MOUNT:
+        db "TNFS MOUNT: OK",13,10,0
+SCREEN_TNFS_FILE:
+        db "TNFS FILE READ: OK",13,10,0
+SCREEN_TNFS_PASS:
+        db "TNFS TEST: PASS",13,10,0
+SCREEN_ERR_TNFS_MOUNT:
+        db "TNFS FAIL: MOUNT",13,10,0
+SCREEN_ERR_TNFS_OPENDIR:
+        db "TNFS FAIL: OPENDIR",13,10,0
+SCREEN_ERR_TNFS_READDIR:
+        db "TNFS FAIL: READDIR",13,10,0
+SCREEN_ERR_TNFS_NOT_FOUND:
+        db "TNFS FAIL: FILE NOT FOUND",13,10,0
+SCREEN_ERR_TNFS_OPEN:
+        db "TNFS FAIL: OPEN",13,10,0
+SCREEN_ERR_TNFS_READ:
+        db "TNFS FAIL: READ",13,10,0
+SCREEN_ERR_TNFS_CONTENT:
+        db "TNFS FAIL: BAD CONTENT",13,10,0
+SCREEN_ERR_TNFS_CLOSE:
+        db "TNFS FAIL: CLOSE",13,10,0
+SCREEN_ERR_TNFS_CLOSEDIR:
+        db "TNFS FAIL: CLOSEDIR",13,10,0
+SCREEN_ERR_TNFS_UMOUNT:
+        db "TNFS FAIL: UMOUNT",13,10,0
+
 MSG_TNFS_MOUNT:
         db "TNFS ORIGINAL ROM MOUNT: OK",13,10,0
 MSG_TNFS_OPENDIR:
@@ -2861,6 +2897,8 @@ TNFS_TEST:
 
         ld hl,MSG_TNFS_MOUNT
         call EFPRINT
+        ld hl,SCREEN_TNFS_MOUNT
+        call SCREENPRINT
 
         xor a                       ; mount point 0
         ld hl,TNFS_ROOT_PATH
@@ -2936,6 +2974,8 @@ TNFS_COMPARE_CONTENT:
 
         ld hl,MSG_TNFS_FILE
         call EFPRINT
+        ld hl,SCREEN_TNFS_FILE
+        call SCREENPRINT
 
         ; Close the directory before unmounting.
         ld a,(TNFS_DIR_HANDLE)
@@ -2950,6 +2990,8 @@ TNFS_COMPARE_CONTENT:
 
         ld hl,MSG_TNFS_PASS
         call EFPRINT
+        ld hl,SCREEN_TNFS_PASS
+        call SCREENPRINT
         ret
 
 TNFS_NEXT_ENTRY:
@@ -2961,33 +3003,53 @@ TNFS_READDIR_ERROR:
         jp FAIL_TNFS_READDIR
 
 FAIL_TNFS_MOUNT:
+        ld hl,SCREEN_ERR_TNFS_MOUNT
+        call SCREENPRINT
         ld hl,ERR_TNFS_MOUNT
         jp REPORT_FAIL
 FAIL_TNFS_OPENDIR:
+        ld hl,SCREEN_ERR_TNFS_OPENDIR
+        call SCREENPRINT
         ld hl,ERR_TNFS_OPENDIR
         jp REPORT_FAIL
 FAIL_TNFS_READDIR:
+        ld hl,SCREEN_ERR_TNFS_READDIR
+        call SCREENPRINT
         ld hl,ERR_TNFS_READDIR
         jp REPORT_FAIL
 FAIL_TNFS_NOT_FOUND:
+        ld hl,SCREEN_ERR_TNFS_NOT_FOUND
+        call SCREENPRINT
         ld hl,ERR_TNFS_NOT_FOUND
         jp REPORT_FAIL
 FAIL_TNFS_OPEN:
+        ld hl,SCREEN_ERR_TNFS_OPEN
+        call SCREENPRINT
         ld hl,ERR_TNFS_OPEN
         jp REPORT_FAIL
 FAIL_TNFS_READ:
+        ld hl,SCREEN_ERR_TNFS_READ
+        call SCREENPRINT
         ld hl,ERR_TNFS_READ
         jp REPORT_FAIL
 FAIL_TNFS_CONTENT:
+        ld hl,SCREEN_ERR_TNFS_CONTENT
+        call SCREENPRINT
         ld hl,ERR_TNFS_CONTENT
         jp REPORT_FAIL
 FAIL_TNFS_CLOSE:
+        ld hl,SCREEN_ERR_TNFS_CLOSE
+        call SCREENPRINT
         ld hl,ERR_TNFS_CLOSE
         jp REPORT_FAIL
 FAIL_TNFS_CLOSEDIR:
+        ld hl,SCREEN_ERR_TNFS_CLOSEDIR
+        call SCREENPRINT
         ld hl,ERR_TNFS_CLOSEDIR
         jp REPORT_FAIL
 FAIL_TNFS_UMOUNT:
+        ld hl,SCREEN_ERR_TNFS_UMOUNT
+        call SCREENPRINT
         ld hl,ERR_TNFS_UMOUNT
         jp REPORT_FAIL
 
