@@ -87,7 +87,7 @@ if (page3[2] | (page3[3] << 8)) == 0xFFFF:
 # CONFIG is needed by automount; BASEXT supplies BASIC commands and F_boot.
 place_module("modules/config/config.module", 0x4000, 0xFE, "CONFIG module (page 04)")
 place_module("modules/basext/basext.module", 0x5000, 0xFD, "BASEXT module (page 05)")
-place_module("tools/spectranet-http/httpview.module", 0x6000, 0xFC, "HTTP viewer module (page 06)")
+place_module("../spectranet-http/httpview.module", 0x6000, 0xFC, "HTTP viewer module (page 06)")
 
 # Build the original configuration-module section used by %fsconfig:
 #   section 01FF, string item 00 = filesystem 0 URL,
