@@ -814,7 +814,7 @@ void z80loop()
       {
          unsigned char int_vector = cpu.IntVec();
          if (spectranet_int) {
-            printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\\n", int_vector);
+            printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\n", int_vector);
             fflush(stdout);
          }
          if (divmmc_post_partition_trace_started && divmmc_post_partition_trace_interrupt_count < 128) {
@@ -848,7 +848,7 @@ void z80loop()
               !(comp.pFF77 & 0x20)))
       {
          const unsigned char int_vector = cpu.IntVec();
-         printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\\n", int_vector);
+         printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\n", int_vector);
          fflush(stdout);
          handle_int(&cpu, int_vector);
       }
