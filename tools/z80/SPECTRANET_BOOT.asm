@@ -20,7 +20,7 @@ basic_loader:
         DB $00,$0A
         DW line10_end-line10
 line10:
-        DB $FD,"32767",$0D
+        DB $FD,"32767",$0E,$00,$00,$7F,$FF,$00,$0D
 line10_end:
 
         DB $00,$14
