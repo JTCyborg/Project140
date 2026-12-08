@@ -1548,6 +1548,8 @@ REFUSED_CONNECT_READY:
         ld ($1016),a            ; restore common socket interrupt mask
         ld a,$1F
         ld ($142C),a            ; restore S0 interrupt mask
+        ld hl,MSG_IRQ_MASK
+        call EFPRINT
 
         ; A socket TIMEOUT must assert its bit in the common IR summary.
         ; Clearing Sn_IR is write-one-to-clear and must deassert that summary.
