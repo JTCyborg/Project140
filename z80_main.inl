@@ -15,6 +15,8 @@ static bool divmmc_post_partition_trace_started = false;
 static unsigned divmmc_post_partition_trace_count = 0;
 static unsigned divmmc_post_partition_trace_interrupt_count = 0;
 static unsigned spectranet_irq_trace_count = 0;
+static bool spectranet_irq_instruction_trace_active = false;
+static unsigned spectranet_irq_instruction_trace_count = 0;
 
 // Bounded instruction history around DivMMC automap exits.
 struct divmmc_instruction_record {
@@ -844,11 +846,28 @@ void z80loop()
          if (divmmc_post_partition_trace_started && divmmc_post_partition_trace_interrupt_count < 128) {
             ((void)0);
          }
+         if (spectranet_int && !spectranet_irq_instruction_trace_active)
+            spectranet_irq_instruction_trace_active = true;
          handle_int(&cpu, int_vector); // Начало обработки int (запись в стек адреса возврата и т.п.)
       }
 #ifdef Z80_DBG
       debug_events(&cpu);
 #endif
+      if (spectranet_irq_instruction_trace_active &&
+          spectranet_irq_instruction_trace_count < 128) {
+         const unsigned trace_pc = cpu.pc & 0xFFFF;
+         const unsigned char trace_op = cpu.MemIf->rm(trace_pc);
+         const unsigned char trace_op2 = cpu.MemIf->rm((trace_pc + 1) & 0xFFFF);
+         const unsigned trace_sp = cpu.sp & 0xFFFF;
+         const unsigned char stack_lo = cpu.MemIf->rm(trace_sp);
+         const unsigned char stack_hi = cpu.MemIf->rm((trace_sp + 1) & 0xFFFF);
+         printf("Spectranet: IRQ CODE #%03u PC=%04X OP=%02X %02X SP=%04X STACK=%02X%02X IFF1=%u IFF2=%u IM=%u\n",
+            ++spectranet_irq_instruction_trace_count, trace_pc, trace_op,
+            trace_op2, trace_sp, stack_hi, stack_lo, cpu.iff1, cpu.iff2, cpu.im);
+         fflush(stdout);
+         if (spectranet_irq_instruction_trace_count >= 128)
+            spectranet_irq_instruction_trace_active = false;
+      }
       step();
 
       if (!cpu.int_pend)
@@ -892,6 +911,8 @@ void z80loop()
                cpu.im, int_vector, table, table_hi, table_lo, target);
             fflush(stdout);
          }
+         if (spectranet_int && !spectranet_irq_instruction_trace_active)
+            spectranet_irq_instruction_trace_active = true;
          handle_int(&cpu, int_vector);
       }
 #ifdef Z80_DBG
@@ -907,6 +928,21 @@ void z80loop()
          break;
       }
 */
+      if (spectranet_irq_instruction_trace_active &&
+          spectranet_irq_instruction_trace_count < 128) {
+         const unsigned trace_pc = cpu.pc & 0xFFFF;
+         const unsigned char trace_op = cpu.MemIf->rm(trace_pc);
+         const unsigned char trace_op2 = cpu.MemIf->rm((trace_pc + 1) & 0xFFFF);
+         const unsigned trace_sp = cpu.sp & 0xFFFF;
+         const unsigned char stack_lo = cpu.MemIf->rm(trace_sp);
+         const unsigned char stack_hi = cpu.MemIf->rm((trace_sp + 1) & 0xFFFF);
+         printf("Spectranet: IRQ CODE #%03u PC=%04X OP=%02X %02X SP=%04X STACK=%02X%02X IFF1=%u IFF2=%u IM=%u\n",
+            ++spectranet_irq_instruction_trace_count, trace_pc, trace_op,
+            trace_op2, trace_sp, stack_hi, stack_lo, cpu.iff1, cpu.iff2, cpu.im);
+         fflush(stdout);
+         if (spectranet_irq_instruction_trace_count >= 128)
+            spectranet_irq_instruction_trace_active = false;
+      }
       step();
 
       if(comp.pBE)
