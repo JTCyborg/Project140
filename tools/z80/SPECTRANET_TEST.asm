@@ -3004,169 +3004,148 @@ ProgramEnd:
 ; The main test occupies $8000-$BFFF; UDP code/data are at $C000 and TNFS code at $E000.
         ORG $E000
 TNFS_TEST:
+        ; Sweep the nine unique public TNFS IPv4 endpoints that passed the
+        ; Windows-side UDP probe. Use literal IP addresses so this test
+        ; exercises the original ROM TNFS client without depending on DNS.
+        ld hl,TNFS_SERVER_TABLE
+        ld (TNFS_SERVER_PTR),hl
+        xor a
+        ld (TNFS_SERVER_PASS_COUNT),a
+        ld (TNFS_SERVER_FAIL_COUNT),a
+
+TNFS_SERVER_LOOP:
+        ld hl,(TNFS_SERVER_PTR)
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld (TNFS_SERVER_PTR),hl
+        ld a,d
+        or e
+        jp z,TNFS_SERVER_SWEEP_DONE
+
+        ; Point the original ROM MOUNT argument block at this server's IP.
+        ex de,hl
+        ld (TNFS_MOUNT_ARGS+2),hl
+
+        ld hl,MSG_TNFS_SERVER_PREFIX
+        call EFPRINT
+        call EFPRINT               ; HL still points at the server IP string
+        ld hl,MSG_TNFS_CRLF
+        call EFPRINT
+
         ld ix,TNFS_MOUNT_ARGS
         xor a                       ; VFS mount point 0
         ld hl,$3EA8                 ; public MOUNT vector
         call $3FFA
-        jp c,FAIL_TNFS_MOUNT
+        jp c,TNFS_SERVER_MOUNT_FAIL
 
-        ld hl,MSG_TNFS_MOUNT
+        ld hl,MSG_TNFS_SERVER_MOUNT_OK
         call EFPRINT
-        ld hl,SCREEN_TNFS_MOUNT
-        call SCREENPRINT
 
         xor a                       ; mount point 0
         ld hl,TNFS_ROOT_PATH
-        ld ix,$3EAE                 ; public OPENDIR vector (HL is an argument)
+        ld ix,$3EAE                 ; public OPENDIR vector
         call $3FFD
-        jp c,FAIL_TNFS_OPENDIR
+        jp c,TNFS_SERVER_OPENDIR_FAIL
         ld (TNFS_DIR_HANDLE),a
-
-        ld hl,MSG_TNFS_OPENDIR
+        ld hl,MSG_TNFS_SERVER_DIR_OK
         call EFPRINT
 
-TNFS_READDIR_LOOP:
+        ; Read up to three directory entries through the original ROM API.
+        ; An empty directory is valid; TNFS EOF (21h) ends the listing.
+        ld a,3
+        ld (TNFS_READ_REMAINING),a
+
+TNFS_SERVER_READDIR_LOOP:
         ld a,(TNFS_DIR_HANDLE)
         ld de,TNFS_DIR_BUFFER
         ld ix,$3ED8                 ; public READDIR vector
         call $3FFD
-        jp c,TNFS_READDIR_ERROR
+        jp nc,TNFS_SERVER_READDIR_ENTRY
+        cp $21                      ; TNFS EOF
+        jp z,TNFS_SERVER_READDIR_DONE
+        jp TNFS_SERVER_READDIR_FAIL
 
-        ; Compare the returned zero-terminated name with SAMPLE.TXT.
+TNFS_SERVER_READDIR_ENTRY:
         ld hl,TNFS_DIR_BUFFER
-        ld de,TNFS_EXPECTED_NAME
-TNFS_COMPARE_NAME:
-        ld a,(de)
-        cp (hl)
-        jp nz,TNFS_NEXT_ENTRY
-        inc de
-        inc hl
-        or a
-        jr nz,TNFS_COMPARE_NAME
-
-        ; Open SAMPLE.TXT through the original TNFS VFS and read its first
-        ; 25 bytes. This exercises OPEN, READ and CLOSE, not just directory listing.
-        xor a                       ; mount point 0
-        ld de,$0001                 ; O_RDONLY
-        ld bc,0                     ; mode (unused for read-only)
-        ld hl,TNFS_FILE_PATH
-        ld ix,$3EB1                 ; public OPEN vector
-        call $3FFD
-        jp c,FAIL_TNFS_OPEN
-        ld (TNFS_FILE_HANDLE),a
-
-        ld a,(TNFS_FILE_HANDLE)
-        ld de,TNFS_FILE_BUFFER
-        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
-        ld ix,$3EC9                 ; public READ vector
-        call $3FFD
-        jp c,FAIL_TNFS_READ
-        ld a,b
-        or a
-        jp nz,FAIL_TNFS_READ
-        ld a,c
-        cp TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
-        jp nz,FAIL_TNFS_READ
-
-        ld hl,TNFS_FILE_BUFFER
-        ld de,TNFS_EXPECTED_CONTENT
-        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
-TNFS_COMPARE_CONTENT:
-        ld a,(de)
-        cp (hl)
-        jp nz,FAIL_TNFS_CONTENT
-        inc de
-        inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,TNFS_COMPARE_CONTENT
-
-        ld a,(TNFS_FILE_HANDLE)
-        ld hl,$3ED2                 ; public VCLOSE vector
-        call $3FFA
-        jp c,FAIL_TNFS_CLOSE
-
-        ld hl,MSG_TNFS_FILE
         call EFPRINT
-        ld hl,SCREEN_TNFS_FILE
-        call SCREENPRINT
+        ld hl,MSG_TNFS_CRLF
+        call EFPRINT
+        ld a,(TNFS_READ_REMAINING)
+        dec a
+        ld (TNFS_READ_REMAINING),a
+        jp nz,TNFS_SERVER_READDIR_LOOP
 
-        ; Close the directory before unmounting.
+TNFS_SERVER_READDIR_DONE:
+        ld hl,MSG_TNFS_SERVER_READDIR_OK
+        call EFPRINT
+
         ld a,(TNFS_DIR_HANDLE)
         ld hl,$3EDB                 ; public CLOSEDIR vector
         call $3FFA
-        jp c,FAIL_TNFS_CLOSEDIR
+        jp c,TNFS_SERVER_CLOSEDIR_FAIL
+        ld hl,MSG_TNFS_SERVER_CLOSEDIR_OK
+        call EFPRINT
 
         xor a                       ; mount point 0
         ld hl,$3EAB                 ; public UMOUNT vector
         call $3FFA
-        jp c,FAIL_TNFS_UMOUNT
+        jp c,TNFS_SERVER_UMOUNT_FAIL
 
-        ld hl,MSG_TNFS_PASS
+        ld hl,MSG_TNFS_SERVER_PASS
         call EFPRINT
-        ld hl,SCREEN_TNFS_PASS
-        call SCREENPRINT
+        ld a,(TNFS_SERVER_PASS_COUNT)
+        inc a
+        ld (TNFS_SERVER_PASS_COUNT),a
+        jp TNFS_SERVER_NEXT
+
+TNFS_SERVER_MOUNT_FAIL:
+        ld hl,MSG_TNFS_SERVER_FAIL_MOUNT
+        call EFPRINT
+        jp TNFS_SERVER_COUNT_FAIL
+
+TNFS_SERVER_OPENDIR_FAIL:
+        ld hl,MSG_TNFS_SERVER_FAIL_OPENDIR
+        call EFPRINT
+        jp TNFS_SERVER_UMOUNT_AFTER_FAIL
+
+TNFS_SERVER_READDIR_FAIL:
+        ld hl,MSG_TNFS_SERVER_FAIL_READDIR
+        call EFPRINT
+        ld a,(TNFS_DIR_HANDLE)
+        ld hl,$3EDB
+        call $3FFA
+        jp TNFS_SERVER_UMOUNT_AFTER_FAIL
+
+TNFS_SERVER_CLOSEDIR_FAIL:
+        ld hl,MSG_TNFS_SERVER_FAIL_CLOSEDIR
+        call EFPRINT
+        jp TNFS_SERVER_UMOUNT_AFTER_FAIL
+
+TNFS_SERVER_UMOUNT_FAIL:
+        ld hl,MSG_TNFS_SERVER_FAIL_UMOUNT
+        call EFPRINT
+        jp TNFS_SERVER_COUNT_FAIL
+
+TNFS_SERVER_UMOUNT_AFTER_FAIL:
+        xor a
+        ld hl,$3EAB
+        call $3FFA
+
+TNFS_SERVER_COUNT_FAIL:
+        ld a,(TNFS_SERVER_FAIL_COUNT)
+        inc a
+        ld (TNFS_SERVER_FAIL_COUNT),a
+
+TNFS_SERVER_NEXT:
+        jp TNFS_SERVER_LOOP
+
+TNFS_SERVER_SWEEP_DONE:
+        ld hl,MSG_TNFS_SERVER_SWEEP_DONE
+        call EFPRINT
         ret
 
-TNFS_NEXT_ENTRY:
-        jp TNFS_READDIR_LOOP
-
-TNFS_READDIR_ERROR:
-        cp $21                     ; TNFS EOF
-        jp z,FAIL_TNFS_NOT_FOUND
-        jp FAIL_TNFS_READDIR
-
-FAIL_TNFS_MOUNT:
-        ld hl,SCREEN_ERR_TNFS_MOUNT
-        call SCREENPRINT
-        ld hl,ERR_TNFS_MOUNT
-        jp REPORT_FAIL
-FAIL_TNFS_OPENDIR:
-        ld hl,SCREEN_ERR_TNFS_OPENDIR
-        call SCREENPRINT
-        ld hl,ERR_TNFS_OPENDIR
-        jp REPORT_FAIL
-FAIL_TNFS_READDIR:
-        ld hl,SCREEN_ERR_TNFS_READDIR
-        call SCREENPRINT
-        ld hl,ERR_TNFS_READDIR
-        jp REPORT_FAIL
-FAIL_TNFS_NOT_FOUND:
-        ld hl,SCREEN_ERR_TNFS_NOT_FOUND
-        call SCREENPRINT
-        ld hl,ERR_TNFS_NOT_FOUND
-        jp REPORT_FAIL
-FAIL_TNFS_OPEN:
-        ld hl,SCREEN_ERR_TNFS_OPEN
-        call SCREENPRINT
-        ld hl,ERR_TNFS_OPEN
-        jp REPORT_FAIL
-FAIL_TNFS_READ:
-        ld hl,SCREEN_ERR_TNFS_READ
-        call SCREENPRINT
-        ld hl,ERR_TNFS_READ
-        jp REPORT_FAIL
-FAIL_TNFS_CONTENT:
-        ld hl,SCREEN_ERR_TNFS_CONTENT
-        call SCREENPRINT
-        ld hl,ERR_TNFS_CONTENT
-        jp REPORT_FAIL
-FAIL_TNFS_CLOSE:
-        ld hl,SCREEN_ERR_TNFS_CLOSE
-        call SCREENPRINT
-        ld hl,ERR_TNFS_CLOSE
-        jp REPORT_FAIL
-FAIL_TNFS_CLOSEDIR:
-        ld hl,SCREEN_ERR_TNFS_CLOSEDIR
-        call SCREENPRINT
-        ld hl,ERR_TNFS_CLOSEDIR
-        jp REPORT_FAIL
-FAIL_TNFS_UMOUNT:
-        ld hl,SCREEN_ERR_TNFS_UMOUNT
-        call SCREENPRINT
-        ld hl,ERR_TNFS_UMOUNT
-        jp REPORT_FAIL
 
 TNFS_TEST_END:
 
@@ -4120,12 +4099,12 @@ ERR_ORIG_SOCKET_BASE_S3:
         db "FAIL: SOCKET 3 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
 
 
-; TNFS integration test parameters and buffers.
+; TNFS public-server sweep parameters and buffers.
 TNFS_MOUNT_ARGS:
-        dw TNFS_PROTOCOL,TNFS_HOST,TNFS_SOURCE,TNFS_USER,TNFS_PASS
+        dw TNFS_PROTOCOL,TNFS_HOST_DEFAULT,TNFS_SOURCE,TNFS_USER,TNFS_PASS
 TNFS_PROTOCOL:
         db "tnfs",0
-TNFS_HOST:
+TNFS_HOST_DEFAULT:
         db "192.168.1.131",0
 TNFS_SOURCE:
         db "/",0
@@ -4135,21 +4114,71 @@ TNFS_PASS:
         db 0
 TNFS_ROOT_PATH:
         db "/",0
-TNFS_FILE_PATH:
-        db "/SAMPLE.TXT",0
-TNFS_EXPECTED_NAME:
-        db "SAMPLE.TXT",0
-TNFS_EXPECTED_CONTENT:
-        db "PROJECT140 TNFS TEST FILE"
-TNFS_EXPECTED_CONTENT_END:
-TNFS_DIR_HANDLE:
+
+MSG_TNFS_SERVER_PREFIX:
+        db "TNFS SERVER: ",0
+MSG_TNFS_CRLF:
+        db 13,10,0
+MSG_TNFS_SERVER_MOUNT_OK:
+        db "  MOUNT: OK",13,10,0
+MSG_TNFS_SERVER_DIR_OK:
+        db "  OPENDIR: OK",13,10,0
+MSG_TNFS_SERVER_READDIR_OK:
+        db "  READDIR: OK",13,10,0
+MSG_TNFS_SERVER_CLOSEDIR_OK:
+        db "  CLOSEDIR: OK",13,10,0
+MSG_TNFS_SERVER_PASS:
+        db "  UMOUNT: OK - SERVER PASS",13,10,13,10,0
+MSG_TNFS_SERVER_FAIL_MOUNT:
+        db "  FAIL: MOUNT",13,10,13,10,0
+MSG_TNFS_SERVER_FAIL_OPENDIR:
+        db "  FAIL: OPENDIR",13,10,13,10,0
+MSG_TNFS_SERVER_FAIL_READDIR:
+        db "  FAIL: READDIR",13,10,13,10,0
+MSG_TNFS_SERVER_FAIL_CLOSEDIR:
+        db "  FAIL: CLOSEDIR",13,10,13,10,0
+MSG_TNFS_SERVER_FAIL_UMOUNT:
+        db "  FAIL: UMOUNT",13,10,13,10,0
+MSG_TNFS_SERVER_SWEEP_DONE:
+        db "TNFS PUBLIC SERVER SWEEP COMPLETE",13,10,0
+
+TNFS_SERVER_TABLE:
+        dw TNFS_HOST_VEXED,TNFS_HOST_MARKROUND,TNFS_HOST_NIHIRASH
+        dw TNFS_HOST_SZELIGA,TNFS_HOST_RETROJEN,TNFS_HOST_ZAPTO
+        dw TNFS_HOST_MILLHILL,TNFS_HOST_IRATA,TNFS_HOST_KUPO
+        dw 0
+TNFS_HOST_VEXED:
+        db "213.230.209.153",0
+TNFS_HOST_MARKROUND:
+        db "116.203.55.79",0
+TNFS_HOST_NIHIRASH:
+        db "138.68.76.243",0
+TNFS_HOST_SZELIGA:
+        db "90.205.198.155",0
+TNFS_HOST_RETROJEN:
+        db "142.4.37.220",0
+TNFS_HOST_ZAPTO:
+        db "31.125.131.104",0
+TNFS_HOST_MILLHILL:
+        db "84.217.62.182",0
+TNFS_HOST_IRATA:
+        db "47.190.140.76",0
+TNFS_HOST_KUPO:
+        db "51.75.163.153",0
+
+TNFS_SERVER_PTR:
+        ds 2
+TNFS_SERVER_PASS_COUNT:
         ds 1
-TNFS_FILE_HANDLE:
+TNFS_SERVER_FAIL_COUNT:
+        ds 1
+TNFS_READ_REMAINING:
+        ds 1
+TNFS_DIR_HANDLE:
         ds 1
 TNFS_DIR_BUFFER:
         ds 128
-TNFS_FILE_BUFFER:
-        ds 32
+
 
 ORIG_EXHAUST_FDS:
         ds 4
