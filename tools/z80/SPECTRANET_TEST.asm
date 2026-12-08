@@ -741,8 +741,18 @@ TCP_SEND_FIRST_READY:
         ld a,($1423)
         cp $F0
         jp nz,FAIL_TCP_WRAP
+
+        ; A completed TCP SEND must latch SEND_OK (bit 4); verify W1C.
+        ld a,($1402)
+        and $10
+        jp z,FAIL_TCP_SEND_IRQ
         ld a,$10
-        ld ($1402),a            ; Clear SEND_OK before the wrapped send
+        ld ($1402),a
+        ld a,($1402)
+        and $10
+        jp nz,FAIL_TCP_SEND_IRQ
+        ld hl,MSG_TCP_SEND_IRQ
+        call EFPRINT
 
         ld hl,TCP_POST_REQUEST+2032
         ld de,$27F0
@@ -1864,6 +1874,9 @@ FAIL_TCP_RECV_IRQ:
 FAIL_TCP_DISCON_IRQ:
         ld hl,ERR_TCP_DISCON_IRQ
         jp REPORT_FAIL
+FAIL_TCP_SEND_IRQ:
+        ld hl,ERR_TCP_SEND_IRQ
+        jp REPORT_FAIL
 FAIL_TCP_SEND:
         ld hl,ERR_TCP_SEND
         jp REPORT_FAIL
@@ -2033,6 +2046,8 @@ MSG_TCP_RECV_IRQ:
         db "W5100 TCP RECEIVE / RECV INTERRUPT W1C: OK",13,10,0
 MSG_TCP_DISCON_IRQ:
         db "W5100 TCP PEER FIN / DISCON INTERRUPT W1C: OK",13,10,0
+MSG_TCP_SEND_IRQ:
+        db "W5100 TCP SEND / SEND_OK INTERRUPT W1C: OK",13,10,0
 MSG_TCP_SEND:
         db "W5100 TCP TX RING WRAP / HTTP POST: OK",13,10,0
 MSG_TCP_RECV:
@@ -2120,6 +2135,8 @@ ERR_TCP_RECV_IRQ:
         db "FAIL: TCP RECEIVE / RECV INTERRUPT W1C",13,10,0
 ERR_TCP_DISCON_IRQ:
         db "FAIL: TCP PEER FIN / DISCON INTERRUPT W1C",13,10,0
+ERR_TCP_SEND_IRQ:
+        db "FAIL: TCP SEND / SEND_OK INTERRUPT W1C",13,10,0
 ERR_TCP_SEND:
         db "FAIL: EXTERNAL TCP HTTP REQUEST SEND",13,10,0
 ERR_TCP_TIMEOUT:
