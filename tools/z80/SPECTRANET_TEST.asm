@@ -905,6 +905,113 @@ MULTI_REPLY_READY:
         ld hl,MSG_MULTI_CLOSE
         call EFPRINT
 
+        ; Passive TCP test: wait for a host-side client on 127.0.0.1:50002.
+        ld a,$01
+        ld ($1400),a            ; S0 TCP
+        ld a,$C3
+        ld ($1404),a            ; local port C352h = 50002
+        ld a,$52
+        ld ($1405),a
+        ld a,$01
+        ld ($1401),a            ; OPEN
+        ld a,($1403)
+        cp $13
+        jp nz,FAIL_LISTEN_OPEN
+        ld a,$02
+        ld ($1401),a            ; LISTEN
+        ld a,($1403)
+        cp $14
+        jp nz,FAIL_LISTEN_START
+        ld hl,MSG_LISTEN_READY
+        call EFPRINT
+
+        ld b,150
+WAIT_LISTEN_ACCEPT:
+        ld a,($1403)
+        cp $17
+        jr z,LISTEN_ACCEPTED
+        call WAIT_TICK
+        djnz WAIT_LISTEN_ACCEPT
+        jp FAIL_LISTEN_TIMEOUT
+
+LISTEN_ACCEPTED:
+        ld hl,MSG_LISTEN_ACCEPT
+        call EFPRINT
+        ld b,100
+WAIT_LISTEN_RX:
+        ld a,($1426)
+        or a
+        jr nz,LISTEN_RX_READY
+        ld a,($1427)
+        cp 4
+        jr nc,LISTEN_RX_READY
+        call WAIT_TICK
+        djnz WAIT_LISTEN_RX
+        jp FAIL_LISTEN_RX_TIMEOUT
+
+LISTEN_RX_READY:
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'P'
+        jp nz,FAIL_LISTEN_DATA
+        ld a,($2001)
+        cp 'I'
+        jp nz,FAIL_LISTEN_DATA
+        ld a,($2002)
+        cp 'N'
+        jp nz,FAIL_LISTEN_DATA
+        ld a,($2003)
+        cp 'G'
+        jp nz,FAIL_LISTEN_DATA
+
+        ; Commit consumption of the four-byte PING.
+        xor a
+        ld ($1428),a
+        ld a,4
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; RECV
+
+        ; Write PONG to socket 0 TX buffer and send it back.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,LISTEN_PONG
+        ld de,$2000
+        ld bc,4
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,4
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; SEND
+
+        ld b,100
+WAIT_LISTEN_SEND:
+        ld a,($1402)
+        and $10
+        jr nz,LISTEN_SEND_READY
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_LISTEN_SEND
+        call WAIT_TICK
+        djnz WAIT_LISTEN_SEND
+        jp FAIL_LISTEN_SEND
+
+LISTEN_SEND_READY:
+        ld hl,MSG_LISTEN_SEND
+        call EFPRINT
+        ld a,$10
+        ld ($1401),a            ; CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_LISTEN_CLOSE
+        ld hl,MSG_LISTEN_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -996,6 +1103,27 @@ FAIL_MULTI_DATA:
 FAIL_MULTI_CLOSE:
         ld hl,ERR_MULTI_CLOSE
         jp REPORT_FAIL
+FAIL_LISTEN_OPEN:
+        ld hl,ERR_LISTEN_OPEN
+        jp REPORT_FAIL
+FAIL_LISTEN_START:
+        ld hl,ERR_LISTEN_START
+        jp REPORT_FAIL
+FAIL_LISTEN_TIMEOUT:
+        ld hl,ERR_LISTEN_TIMEOUT
+        jp REPORT_FAIL
+FAIL_LISTEN_RX_TIMEOUT:
+        ld hl,ERR_LISTEN_RX_TIMEOUT
+        jp REPORT_FAIL
+FAIL_LISTEN_DATA:
+        ld hl,ERR_LISTEN_DATA
+        jp REPORT_FAIL
+FAIL_LISTEN_SEND:
+        ld hl,ERR_LISTEN_SEND
+        jp REPORT_FAIL
+FAIL_LISTEN_CLOSE:
+        ld hl,ERR_LISTEN_CLOSE
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -1071,6 +1199,14 @@ MSG_MULTI_RECV:
         db "W5100 FOUR TCP SOCKETS: HTTP RESPONSES OK",13,10,0
 MSG_MULTI_CLOSE:
         db "W5100 FOUR TCP SOCKETS: CLOSED",13,10,0
+MSG_LISTEN_READY:
+        db "W5100 TCP PASSIVE LISTEN: READY ON 50002",13,10,0
+MSG_LISTEN_ACCEPT:
+        db "W5100 TCP PASSIVE LISTEN: CLIENT ACCEPTED",13,10,0
+MSG_LISTEN_SEND:
+        db "W5100 TCP PASSIVE LISTEN: PONG SENT",13,10,0
+MSG_LISTEN_CLOSE:
+        db "W5100 TCP PASSIVE LISTEN: CLOSED",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -1132,6 +1268,20 @@ ERR_MULTI_DATA:
         db "FAIL: FOUR TCP SOCKET HTTP RESPONSE DATA",13,10,0
 ERR_MULTI_CLOSE:
         db "FAIL: FOUR TCP SOCKET CLOSE",13,10,0
+ERR_LISTEN_OPEN:
+        db "FAIL: PASSIVE TCP SOCKET OPEN",13,10,0
+ERR_LISTEN_START:
+        db "FAIL: PASSIVE TCP LISTEN COMMAND",13,10,0
+ERR_LISTEN_TIMEOUT:
+        db "FAIL: NO PASSIVE TCP CLIENT CONNECTED",13,10,0
+ERR_LISTEN_RX_TIMEOUT:
+        db "FAIL: PASSIVE TCP PING NOT RECEIVED",13,10,0
+ERR_LISTEN_DATA:
+        db "FAIL: PASSIVE TCP RECEIVED DATA",13,10,0
+ERR_LISTEN_SEND:
+        db "FAIL: PASSIVE TCP PONG SEND",13,10,0
+ERR_LISTEN_CLOSE:
+        db "FAIL: PASSIVE TCP SOCKET CLOSE",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
@@ -1158,6 +1308,9 @@ TCP_MULTI_REQUEST1:
         db "Host: example.com",13,10
         db "Connection: close",13,10,13,10
 TCP_MULTI_REQUEST1_END:
+
+LISTEN_PONG:
+        db "PONG"
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
