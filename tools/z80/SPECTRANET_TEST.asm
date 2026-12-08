@@ -12,6 +12,7 @@
 ;   7. Four simultaneous TCP connections with independent TX/RX buffers.
 ;   8. Mixed TCP/UDP/ICMP traffic on three independent sockets.
 ;   9. Refused TCP connect error reporting and repeated UDP socket recovery.
+;  10. Common socket interrupt summary propagation and W1C clearing.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
