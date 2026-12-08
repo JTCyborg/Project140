@@ -527,7 +527,7 @@ namespace
             return;
         }
 
-        const unsigned base = 0x1F000;
+        const unsigned base = 0x1FF00; // page 1F, final 256-byte config block
         for (unsigned i = 0; i < 0x2C; ++i)
         {
             if (g_flash[base + i] != 0xFF)
