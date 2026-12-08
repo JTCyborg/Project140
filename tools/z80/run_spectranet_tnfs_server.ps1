@@ -130,6 +130,8 @@ try {
                         Root = $mountRoot
                         Directories = @{}
                         NextDirectory = 0
+                        Files = @{}
+                        NextFile = 0
                     }
 
                     # TNFS 1.0, minimum retry delay 0 ms.
@@ -150,6 +152,9 @@ try {
                     switch ($command) {
                         0x01 {
                             # UMOUNT
+                            foreach ($stream in $session.Files.Values) {
+                                if ($null -ne $stream) { $stream.Dispose() }
+                            }
                             $response = New-TnfsResponse $sessionId $sequence $command 0x00
                             [void]$sessions.Remove($sessionId)
                             Write-Host ("[TNFS] UMOUNT sid=0x{0:X4}" -f $sessionId)
@@ -231,9 +236,96 @@ try {
                             }
                         }
 
+                        0x29 {
+                            # OPEN, read-only (TNFS flags 0x0001).
+                            if ($payload.Length -lt 5) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x16
+                                break
+                            }
+
+                            $flags = [int]$payload[0] -bor ([int]$payload[1] -shl 8)
+                            if (($flags -band 0x0003) -ne 0x0001) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x05
+                                break
+                            }
+
+                            $filePath = Read-TnfsString $request 8
+                            $fullPath = Resolve-TnfsPath $session.Root $filePath
+                            if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x02
+                                break
+                            }
+
+                            $handle = [int]$session.NextFile
+                            $session.NextFile = ($handle + 1) -band 0xFF
+                            while ($session.Files.ContainsKey($handle)) {
+                                $handle = [int]$session.NextFile
+                                $session.NextFile = ($handle + 1) -band 0xFF
+                            }
+
+                            $stream = [System.IO.File]::Open(
+                                $fullPath,
+                                [System.IO.FileMode]::Open,
+                                [System.IO.FileAccess]::Read,
+                                [System.IO.FileShare]::Read
+                            )
+                            $session.Files[$handle] = $stream
+                            $response = New-TnfsResponse $sessionId $sequence $command 0x00 ([byte[]]@([byte]$handle))
+                            Write-Host "[TNFS] OPEN sid=0x{0:X4} handle={1} path={2}" -f $sessionId, $handle, $filePath
+                        }
+
+                        0x21 {
+                            # READ: handle + requested byte count (little endian).
+                            if ($payload.Length -lt 3) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x16
+                                break
+                            }
+
+                            $handle = [int]$payload[0]
+                            if (-not $session.Files.ContainsKey($handle)) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x09
+                                break
+                            }
+
+                            $requested = [int]$payload[1] -bor ([int]$payload[2] -shl 8)
+                            $countLimit = [Math]::Min($requested, 1000)
+                            $buffer = [byte[]]::new($countLimit)
+                            $count = $session.Files[$handle].Read($buffer, 0, $countLimit)
+                            if ($count -eq 0) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x21
+                            }
+                            else {
+                                [byte[]]$readPayload = @(
+                                    [byte]($count -band 0xFF),
+                                    [byte](($count -shr 8) -band 0xFF)
+                                ) + $buffer[0..($count - 1)]
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x00 $readPayload
+                            }
+                            Write-Host "[TNFS] READ handle=$handle bytes=$count"
+                        }
+
+                        0x23 {
+                            # CLOSE
+                            if ($payload.Length -lt 1) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x09
+                                break
+                            }
+
+                            $handle = [int]$payload[0]
+                            if (-not $session.Files.ContainsKey($handle)) {
+                                $response = New-TnfsResponse $sessionId $sequence $command 0x09
+                                break
+                            }
+
+                            $session.Files[$handle].Dispose()
+                            [void]$session.Files.Remove($handle)
+                            $response = New-TnfsResponse $sessionId $sequence $command 0x00
+                            Write-Host "[TNFS] CLOSE handle=$handle"
+                        }
+
                         default {
                             # ENOSYS: operation not implemented by this test server.
-                            $response = New-TnfsResponse $sessionId $sequence $command 0x16
+                            $response = New-TnfsResponse $sessionId $sequence $command 0x26
                             Write-Host "[TNFS] Unsupported command $commandName"
                         }
                     }
