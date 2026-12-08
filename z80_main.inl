@@ -808,7 +808,7 @@ void z80loop()
           continue;
       }
 
-      if (cpu.int_pend && cpu.iff1 && cpu.t != cpu.eipos && // int enabled in CPU not issued after EI
+      if ((cpu.int_pend || spectranet_irq_pending()) && cpu.iff1 && cpu.t != cpu.eipos && // ULA or level-sensitive Spectranet INT
            !((conf.mem_model == MM_ATM710 || conf.mem_model == MM_ATM3) && !(comp.pFF77 & 0x20))) // int enabled by ATM hardware
       {
          unsigned char int_vector = cpu.IntVec();
@@ -834,6 +834,16 @@ void z80loop()
 
    while (cpu.t < conf.frame)
    {
+      // The W5100 /INT line is independent of the ULA's short frame pulse.
+      // Sample it throughout the frame so a pending network interrupt is
+      // delivered even after the ULA interrupt window has ended.
+      if (spectranet_irq_pending() && cpu.iff1 && cpu.t != cpu.eipos &&
+          !((conf.mem_model == MM_ATM710 || conf.mem_model == MM_ATM3) &&
+              !(comp.pFF77 & 0x20)))
+      {
+         const unsigned char int_vector = cpu.IntVec();
+         handle_int(&cpu, int_vector);
+      }
 #ifdef Z80_DBG
       debug_events(&cpu);
 #endif
