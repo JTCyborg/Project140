@@ -22,7 +22,7 @@ set "RESULT=%ERRORLEVEL%"
 :finish
 echo.
 if "%RESULT%"=="0" (
-    echo [OK] TNFS module and init vector were found.
+    echo [OK] TNFS, CONFIG and BASEXT modules plus autoboot config were found.
 ) else if "%RESULT%"=="1" (
     echo [WARNING] TNFS module was not found or has no init vector.
 ) else (
