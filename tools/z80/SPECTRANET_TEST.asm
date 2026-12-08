@@ -2186,10 +2186,100 @@ Z80_UDP_DATA_READY:
 
         ld hl,MSG_Z80_IRQ
         call EFPRINT
+
+        ; Exercise the original TNFS ROM module over UDP/16384:
+        ; mount the local Windows test share, enumerate its root, find SAMPLE.TXT,
+        ; close the directory and unmount.
+        call TNFS_TEST
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
 
+
+; -------------------------------------------------------------------------
+; Original Spectranet TNFS module integration test.
+; The test server exports tools/z80/tnfs-root on the host at 192.168.1.131.
+TNFS_TEST:
+        ld ix,TNFS_MOUNT_ARGS
+        xor a                       ; VFS mount point 0
+        ld hl,$3EA8                 ; public MOUNT vector
+        call $3FFA
+        jp c,FAIL_TNFS_MOUNT
+
+        ld hl,MSG_TNFS_MOUNT
+        call EFPRINT
+
+        xor a                       ; mount point 0
+        ld hl,TNFS_ROOT_PATH
+        ld ix,$3EAE                 ; public OPENDIR vector (HL is an argument)
+        call $3FFD
+        jp c,FAIL_TNFS_OPENDIR
+        ld (TNFS_DIR_HANDLE),a
+
+        ld hl,MSG_TNFS_OPENDIR
+        call EFPRINT
+
+TNFS_READDIR_LOOP:
+        ld a,(TNFS_DIR_HANDLE)
+        ld de,TNFS_DIR_BUFFER
+        ld ix,$3ED8                 ; public READDIR vector
+        call $3FFD
+        jp c,TNFS_READDIR_ERROR
+
+        ; Compare the returned zero-terminated name with SAMPLE.TXT.
+        ld hl,TNFS_DIR_BUFFER
+        ld de,TNFS_EXPECTED_NAME
+TNFS_COMPARE_NAME:
+        ld a,(de)
+        cp (hl)
+        jr nz,TNFS_NEXT_ENTRY
+        inc de
+        inc hl
+        or a
+        jr nz,TNFS_COMPARE_NAME
+
+        ; Found the sample file. Close the directory before unmounting.
+        ld a,(TNFS_DIR_HANDLE)
+        ld hl,$3EDB                 ; public CLOSEDIR vector
+        call $3FFA
+        jp c,FAIL_TNFS_CLOSEDIR
+
+        xor a                       ; mount point 0
+        ld hl,$3EAB                 ; public UMOUNT vector
+        call $3FFA
+        jp c,FAIL_TNFS_UMOUNT
+
+        ld hl,MSG_TNFS_PASS
+        call EFPRINT
+        ret
+
+TNFS_NEXT_ENTRY:
+        jr TNFS_READDIR_LOOP
+
+TNFS_READDIR_ERROR:
+        cp $21                     ; TNFS EOF
+        jp z,FAIL_TNFS_NOT_FOUND
+        jp FAIL_TNFS_READDIR
+
+FAIL_TNFS_MOUNT:
+        ld hl,ERR_TNFS_MOUNT
+        jp REPORT_FAIL
+FAIL_TNFS_OPENDIR:
+        ld hl,ERR_TNFS_OPENDIR
+        jp REPORT_FAIL
+FAIL_TNFS_READDIR:
+        ld hl,ERR_TNFS_READDIR
+        jp REPORT_FAIL
+FAIL_TNFS_NOT_FOUND:
+        ld hl,ERR_TNFS_NOT_FOUND
+        jp REPORT_FAIL
+FAIL_TNFS_CLOSEDIR:
+        ld hl,ERR_TNFS_CLOSEDIR
+        jp REPORT_FAIL
+FAIL_TNFS_UMOUNT:
+        ld hl,ERR_TNFS_UMOUNT
+        jp REPORT_FAIL
 FAIL_ORIG_SOCKET_OPEN:
         ld hl,ERR_ORIG_SOCKET_OPEN
         jp REPORT_FAIL
@@ -2538,6 +2628,26 @@ MSG_Z80_UDP_IRQ:
         db "W5100 Z80 IM2 UDP RECV /INT: OK",13,10,0
 MSG_Z80_IRQ:
         db "W5100 Z80 IM2 ALL INTERRUPT SOURCES: OK",13,10,0
+MSG_TNFS_MOUNT:
+        db "TNFS ORIGINAL ROM MOUNT: OK",13,10,0
+MSG_TNFS_OPENDIR:
+        db "TNFS ORIGINAL ROM OPENDIR: OK",13,10,0
+MSG_TNFS_PASS:
+        db "TNFS READDIR FOUND SAMPLE.TXT / UMOUNT: PASS",13,10,0
+
+ERR_TNFS_MOUNT:
+        db "FAIL: TNFS ORIGINAL ROM MOUNT (CHECK HOST IP / UDP 16384)",13,10,0
+ERR_TNFS_OPENDIR:
+        db "FAIL: TNFS OPENDIR",13,10,0
+ERR_TNFS_READDIR:
+        db "FAIL: TNFS READDIR / SERVER RESPONSE",13,10,0
+ERR_TNFS_NOT_FOUND:
+        db "FAIL: TNFS SAMPLE.TXT NOT FOUND IN ROOT",13,10,0
+ERR_TNFS_CLOSEDIR:
+        db "FAIL: TNFS CLOSEDIR",13,10,0
+ERR_TNFS_UMOUNT:
+        db "FAIL: TNFS UMOUNT",13,10,0
+
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -3752,6 +3862,29 @@ ERR_ORIG_SOCKET_BASE_S2:
         db "FAIL: SOCKET 2 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
 ERR_ORIG_SOCKET_BASE_S3:
         db "FAIL: SOCKET 3 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
+
+
+; TNFS integration test parameters and buffers.
+TNFS_MOUNT_ARGS:
+        dw TNFS_PROTOCOL,TNFS_HOST,TNFS_SOURCE,TNFS_USER,TNFS_PASS
+TNFS_PROTOCOL:
+        db "tnfs",0
+TNFS_HOST:
+        db "192.168.1.131",0
+TNFS_SOURCE:
+        db "/",0
+TNFS_USER:
+        db 0
+TNFS_PASS:
+        db 0
+TNFS_ROOT_PATH:
+        db "/",0
+TNFS_EXPECTED_NAME:
+        db "SAMPLE.TXT",0
+TNFS_DIR_HANDLE:
+        ds 1
+TNFS_DIR_BUFFER:
+        ds 128
 
 ORIG_EXHAUST_FDS:
         ds 4
