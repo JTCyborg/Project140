@@ -41,6 +41,8 @@ START:
         ; socket(SOCK_DGRAM) must allocate hardware socket 0.
         ; R1002.1 file descriptors are indexes into v_fd1hwsock at 3F14h,
         ; so the first descriptor is 14h (not zero).
+        ld hl,SCREEN_ORIG_SOCKET_CALL
+        call SCREENPRINT
         ld c,2                  ; SOCK_DGRAM
         ld hl,$3E00             ; SOCKET jump-table entry
         call $3FFA              ; HLCALL
@@ -48,6 +50,8 @@ START:
         cp $14
         jp nz,FAIL_ORIG_SOCKET_OPEN
         ld (ORIGINAL_SOCKET_FD),a
+        ld hl,SCREEN_ORIG_SOCKET_RETURN
+        call SCREENPRINT
 
         ; Inspect the hardware state after the original API returns.
         ld a,$01
@@ -2201,6 +2205,8 @@ Z80_UDP_DATA_READY:
 ; Original Spectranet TNFS module integration test.
 ; The test server exports tools/z80/tnfs-root on the host at 192.168.1.131.
 FAIL_ORIG_SOCKET_OPEN:
+        ld hl,SCREEN_ERR_ORIG_SOCKET_OPEN
+        call SCREENPRINT
         ld hl,ERR_ORIG_SOCKET_OPEN
         jp REPORT_FAIL
 FAIL_ORIG_SOCKET_MODE:
@@ -2467,6 +2473,12 @@ MSG_ROM_API_SCREEN:
         db "ORIGINAL SPECTRANET ROM API DISPATCH OK",13,10,0
 MSG_ROM_API:
         db "ORIGINAL ROM HLCALL / IXCALL DISPATCH: OK",13,10,0
+SCREEN_ORIG_SOCKET_CALL:
+        db "SOCKET API: CALLING",0
+SCREEN_ORIG_SOCKET_RETURN:
+        db "SOCKET API: RETURNED",0
+SCREEN_ERR_ORIG_SOCKET_OPEN:
+        db "SOCKET API: FAILED",0
 MSG_ORIG_SOCKET_OPEN:
         db "ORIGINAL ROM SOCKET / W5100 UDP OPEN: OK",13,10,0
 MSG_ORIG_SOCKET_CLOSE:
