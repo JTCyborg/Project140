@@ -700,16 +700,27 @@ TCP_CONNECTED:
         ld a,$44
         ld bc,$013B
         out (c),a
+        ; Place the 56-byte HTTP request across the 2 KiB TX ring boundary.
+        ; The first 16 bytes occupy 27F0h-27FFh; the remaining 40 wrap to
+        ; 2000h-2027h. TX_RD=07F0h and TX_WR=0828h describe that wrapped span.
         ld hl,TCP_REQUEST
-        ld de,$2000
-        ld bc,TCP_REQUEST_END-TCP_REQUEST
+        ld de,$27F0
+        ld bc,16
         ldir
-        xor a
-        ld ($1424),a
-        ld a,TCP_REQUEST_END-TCP_REQUEST
+        ld hl,TCP_REQUEST+16
+        ld de,$2000
+        ld bc,TCP_REQUEST_END-TCP_REQUEST-16
+        ldir
+        ld a,$07
+        ld ($1422),a            ; TX_RD = 07F0h
+        ld a,$F0
+        ld ($1423),a
+        ld a,$08
+        ld ($1424),a            ; TX_WR = 0828h
+        ld a,$28
         ld ($1425),a
         ld a,$20
-        ld ($1401),a            ; SEND
+        ld ($1401),a            ; SEND wrapped 56-byte HTTP request
 
         ld b,100
 WAIT_TCP_SEND:
@@ -723,6 +734,13 @@ WAIT_TCP_SEND:
         djnz WAIT_TCP_SEND
         jp FAIL_TCP_SEND
 TCP_SEND_READY:
+        ; SEND_OK is issued only after all 56 bytes have advanced TX_RD.
+        ld a,($1422)
+        cp $08
+        jp nz,FAIL_TCP_WRAP
+        ld a,($1423)
+        cp $28
+        jp nz,FAIL_TCP_WRAP
         ld hl,MSG_TCP_SEND
         call EFPRINT
 
@@ -1748,6 +1766,9 @@ FAIL_TCP_DATA:
 FAIL_TCP_PARTIAL:
         ld hl,ERR_TCP_PARTIAL
         jp REPORT_FAIL
+FAIL_TCP_WRAP:
+        ld hl,ERR_TCP_WRAP
+        jp REPORT_FAIL
 FAIL_TCP_CLOSE:
         ld hl,ERR_TCP_CLOSE
         jp REPORT_FAIL
@@ -1891,7 +1912,7 @@ MSG_UDP_MULTI_CLOSE:
 MSG_TCP_CONNECT:
         db "W5100 EXTERNAL TCP CONNECT TO EXAMPLE.COM: OK",13,10,0
 MSG_TCP_SEND:
-        db "W5100 EXTERNAL TCP HTTP REQUEST SEND: OK",13,10,0
+        db "W5100 TCP TX RING WRAP / HTTP REQUEST: OK",13,10,0
 MSG_TCP_RECV:
         db "W5100 EXTERNAL TCP HTTP RESPONSE: OK",13,10,0
 MSG_TCP_PARTIAL:
@@ -1975,6 +1996,8 @@ ERR_TCP_DATA:
         db "FAIL: EXTERNAL TCP HTTP RESPONSE DATA",13,10,0
 ERR_TCP_PARTIAL:
         db "FAIL: TCP PARTIAL RECV / RX_RSR ACCOUNTING",13,10,0
+ERR_TCP_WRAP:
+        db "FAIL: TCP TX RING WRAP / TX_RD ACCOUNTING",13,10,0
 ERR_TCP_CLOSE:
         db "FAIL: W5100 TCP SOCKET CLOSE / CLOSED",13,10,0
 ERR_MULTI_OPEN:
