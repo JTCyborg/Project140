@@ -1,0 +1,4 @@
+PROJECT140 TNFS TEST FILE
+
+If this file appears in a directory listing from the Spectranet TNFS mount,
+UDP networking, TNFS session setup and directory enumeration are working.
