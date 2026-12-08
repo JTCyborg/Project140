@@ -612,6 +612,127 @@ CHECK_MULTI_TIMEOUT:
 MULTI_CONNECTED:
         ld hl,MSG_MULTI_CONNECT
         call EFPRINT
+
+        ; Prepare independent HTTP requests in the two physical TX buffers.
+        ; Socket 0 TX is page 44h; socket 1 TX is page 45h.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,TCP_MULTI_REQUEST0
+        ld de,$2000
+        ld bc,TCP_MULTI_REQUEST0_END-TCP_MULTI_REQUEST0
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,TCP_MULTI_REQUEST0_END-TCP_MULTI_REQUEST0
+        ld ($1425),a
+
+        ld a,$45
+        ld bc,$013B
+        out (c),a
+        ld hl,TCP_MULTI_REQUEST1
+        ld de,$2000
+        ld bc,TCP_MULTI_REQUEST1_END-TCP_MULTI_REQUEST1
+        ldir
+        xor a
+        ld ($1524),a
+        ld a,TCP_MULTI_REQUEST1_END-TCP_MULTI_REQUEST1
+        ld ($1525),a
+
+        ; Queue SEND on both sockets before waiting for either completion.
+        ld a,$20
+        ld ($1401),a
+        ld a,$20
+        ld ($1501),a
+
+        ld b,100
+WAIT_MULTI_SEND:
+        ld a,($1402)
+        and $10
+        jr z,CHECK_MULTI_SEND_TIMEOUT
+        ld a,($1502)
+        and $10
+        jr nz,MULTI_SEND_READY
+CHECK_MULTI_SEND_TIMEOUT:
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_MULTI_SEND
+        ld a,($1502)
+        and $08
+        jp nz,FAIL_MULTI_SEND
+        call WAIT_TICK
+        djnz WAIT_MULTI_SEND
+        jp FAIL_MULTI_SEND
+
+MULTI_SEND_READY:
+        ld hl,MSG_MULTI_SEND
+        call EFPRINT
+
+        ; Wait until both sockets independently receive an HTTP response.
+        ld b,150
+WAIT_MULTI_REPLY:
+        ld a,($1426)
+        or a
+        jr nz,CHECK_MULTI_REPLY_S1
+        ld a,($1427)
+        cp 5
+        jr c,MULTI_REPLY_WAIT
+CHECK_MULTI_REPLY_S1:
+        ld a,($1526)
+        or a
+        jr nz,MULTI_REPLY_READY
+        ld a,($1527)
+        cp 5
+        jr nc,MULTI_REPLY_READY
+MULTI_REPLY_WAIT:
+        call WAIT_TICK
+        djnz WAIT_MULTI_REPLY
+        jp FAIL_MULTI_TIMEOUT
+
+MULTI_REPLY_READY:
+        ; Socket 0 RX data lives on physical page 46h.
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'H'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2001)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2002)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2003)
+        cp 'P'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2004)
+        cp '/'
+        jp nz,FAIL_MULTI_DATA
+
+        ; Socket 1 RX data lives on physical page 47h. Verify it separately.
+        ld a,$47
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'H'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2001)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2002)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2003)
+        cp 'P'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2004)
+        cp '/'
+        jp nz,FAIL_MULTI_DATA
+        ld hl,MSG_MULTI_RECV
+        call EFPRINT
+
+        ; Both independent response prefixes were read successfully.
         ld a,$10
         ld ($1401),a            ; S0 CLOSE
         ld a,($1403)
@@ -704,6 +825,15 @@ FAIL_MULTI_OPEN:
 FAIL_MULTI_CONNECT:
         ld hl,ERR_MULTI_CONNECT
         jp REPORT_FAIL
+FAIL_MULTI_SEND:
+        ld hl,ERR_MULTI_SEND
+        jp REPORT_FAIL
+FAIL_MULTI_TIMEOUT:
+        ld hl,ERR_MULTI_TIMEOUT
+        jp REPORT_FAIL
+FAIL_MULTI_DATA:
+        ld hl,ERR_MULTI_DATA
+        jp REPORT_FAIL
 FAIL_MULTI_CLOSE:
         ld hl,ERR_MULTI_CLOSE
         jp REPORT_FAIL
@@ -776,6 +906,10 @@ MSG_TCP_CLOSE:
         db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_MULTI_CONNECT:
         db "W5100 TWO SIMULTANEOUS TCP SOCKETS: CONNECTED",13,10,0
+MSG_MULTI_SEND:
+        db "W5100 TWO TCP SOCKETS: SEND OK",13,10,0
+MSG_MULTI_RECV:
+        db "W5100 TWO TCP SOCKETS: HTTP RESPONSES OK",13,10,0
 MSG_MULTI_CLOSE:
         db "W5100 TWO TCP SOCKETS: CLOSED",13,10,0
 MSG_OK:
@@ -831,6 +965,12 @@ ERR_MULTI_OPEN:
         db "FAIL: TWO TCP SOCKET OPEN",13,10,0
 ERR_MULTI_CONNECT:
         db "FAIL: TWO SIMULTANEOUS TCP CONNECTIONS",13,10,0
+ERR_MULTI_SEND:
+        db "FAIL: TWO TCP SOCKET SEND",13,10,0
+ERR_MULTI_TIMEOUT:
+        db "FAIL: TWO TCP SOCKET RESPONSE TIMEOUT",13,10,0
+ERR_MULTI_DATA:
+        db "FAIL: TWO TCP SOCKET HTTP RESPONSE DATA",13,10,0
 ERR_MULTI_CLOSE:
         db "FAIL: TWO TCP SOCKET CLOSE",13,10,0
 
@@ -847,6 +987,18 @@ TCP_REQUEST:
         db "Host: example.com",13,10
         db "Connection: close",13,10,13,10
 TCP_REQUEST_END:
+
+TCP_MULTI_REQUEST0:
+        db "GET /?socket=0 HTTP/1.0",13,10
+        db "Host: example.com",13,10
+        db "Connection: close",13,10,13,10
+TCP_MULTI_REQUEST0_END:
+
+TCP_MULTI_REQUEST1:
+        db "GET /?socket=1 HTTP/1.0",13,10
+        db "Host: example.com",13,10
+        db "Connection: close",13,10,13,10
+TCP_MULTI_REQUEST1_END:
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
