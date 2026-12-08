@@ -268,22 +268,22 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
             (unsigned long)comp.flags);
          fflush(stdout);
       }
-      // PAGEOUT removes the Spectranet overlay before the opcode at 007C
-      // is fetched. Rebuild the emulator bank map in this same M1 cycle.
-      if (spectranet_take_pageout())
-      {
-         set_banks();
-         spectranet_pageout_trace_active = true;
-         spectranet_pageout_trace_count = 0;
-         printf("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\r\n",
-            cpu->pc & 0xFFFF, cpu->sp & 0xFFFF,
-            (unsigned long)(bankr[0] - memory), (unsigned long)comp.flags);
-         fflush(stdout);
-      }
    }
 
    const unsigned trace_pc = cpu->pc & 0xFFFF;
    unsigned char opcode = xm(cpu->pc++);
+   // The Spectranet UNPAGE pulse is generated at the end of the M1 cycle:
+   // fetch the RET from the overlay first, then expose the Spectrum ROM.
+   if (cpu->GetIdx() == 0 && spectranet_take_pageout())
+   {
+      set_banks();
+      spectranet_pageout_trace_active = true;
+      spectranet_pageout_trace_count = 0;
+      printf("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\\r\\n",
+         trace_pc, cpu->sp & 0xFFFF,
+         (unsigned long)(bankr[0] - memory), (unsigned long)comp.flags);
+      fflush(stdout);
+   }
    if (cpu->GetIdx() == 0 && spectranet_is_enabled() &&
        spectranet_boot_trace_count < 512)
    {

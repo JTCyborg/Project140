@@ -1647,14 +1647,11 @@ bool spectranet_m1_trap(unsigned address)
     if (g_trap_in_nmi)
         return false;
 
-    // RETN to 007C pages the Spectranet ROM out and resumes the Spectrum ROM.
+    // The CPLD unpages at the end of the M1 cycle for address 007C.
+    // Keep PAGEIN active until that opcode has actually been fetched.
     if ((g_control & 0x01) && address == 0x007C)
     {
-        g_control &= (unsigned char)~0x05; // PAGEIN + CALLTRAP
-        g_control |= 0x02;
-        g_exec_status_clear_pending = true;
         g_pageout_pending = true;
-        log_memory_map("PAGEOUT-TRAP", address);
         return false;
     }
 
@@ -1697,9 +1694,15 @@ bool spectranet_take_pagein()
 
 bool spectranet_take_pageout()
 {
-    const bool pending = g_pageout_pending;
+    if (!g_pageout_pending)
+        return false;
+
     g_pageout_pending = false;
-    return pending;
+    g_control &= (unsigned char)~0x05; // PAGEIN + CALLTRAP
+    g_control |= 0x02; // EXECTRAP status for the unpage M1 cycle
+    g_exec_status_clear_pending = true;
+    log_memory_map("PAGEOUT-TRAP", 0x007C);
+    return true;
 }
 
 void spectranet_retn(unsigned return_address)
