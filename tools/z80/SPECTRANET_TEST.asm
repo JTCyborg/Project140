@@ -533,9 +533,9 @@ TCP_REPLY_READY:
         ld hl,MSG_TCP_CLOSE
         call EFPRINT
 
-        ; Open two TCP sockets to the same external endpoint before waiting
-        ; for either connection. This checks that socket state and completion
-        ; polling are independent across W5100 socket 0 and socket 1.
+        ; Open all four TCP sockets to the same external endpoint before
+        ; waiting for any connection. This checks independent state and
+        ; completion polling across the complete W5100 socket set.
         ld a,$01
         ld ($1400),a            ; S0 TCP
         ld a,$C0
@@ -677,7 +677,7 @@ MULTI_CONNECTED:
         ld hl,MSG_MULTI_CONNECT
         call EFPRINT
 
-        ; Prepare independent HTTP requests in the two physical TX buffers.
+        ; Prepare independent HTTP requests in all four physical TX buffers.
         ; Socket 0 and socket 1 TX buffers share physical page 44h:
         ; socket 0 occupies 2000h-27FFh, socket 1 occupies 2800h-2FFFh.
         ld a,$44
@@ -770,7 +770,7 @@ MULTI_SEND_READY:
         ld hl,MSG_MULTI_SEND
         call EFPRINT
 
-        ; Wait until both sockets independently receive an HTTP response.
+        ; Wait until all four sockets independently receive an HTTP response.
         ld b,150
 WAIT_MULTI_REPLY:
         ld a,($1426)
@@ -881,7 +881,7 @@ MULTI_REPLY_READY:
         ld hl,MSG_MULTI_RECV
         call EFPRINT
 
-        ; Both independent response prefixes were read successfully.
+        ; All four independent response prefixes were read successfully.
         ld a,$10
         ld ($1401),a            ; S0 CLOSE
         ld a,($1403)
