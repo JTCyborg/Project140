@@ -68,6 +68,8 @@ START:
         jp nz,FAIL_ORIG_SOCKET_STATE
         ld hl,MSG_ORIG_SOCKET_OPEN
         call EFPRINT
+        ld hl,SCREEN_ORIG_SOCKET_OPEN
+        call SCREENPRINT
 
         ; Close the descriptor through the original ROM API.
         ld a,(ORIGINAL_SOCKET_FD)
@@ -84,6 +86,8 @@ START:
         jp nz,FAIL_ORIG_SOCKET_CLOSE
         ld hl,MSG_ORIG_SOCKET_CLOSE
         call EFPRINT
+        ld hl,SCREEN_ORIG_SOCKET_CLOSE
+        call SCREENPRINT
 
         ; Enable the Spectranet memory overlay before accessing 1000h/2000h.
         ; The test program runs at 8000h, outside the overlay, so it can safely
@@ -193,6 +197,8 @@ ORIG_DNS_CHECK_ADDRESS:
         jp z,FAIL_ORIG_GETHOSTBYNAME
         ld hl,MSG_ORIG_GETHOSTBYNAME
         call EFPRINT
+        ld hl,SCREEN_ORIG_DNS_OK
+        call SCREENPRINT
 
         ; Confirm that the separately loaded C000h segment is present.
         ld hl,MSG_ORIG_UDP_CALL
@@ -201,6 +207,8 @@ ORIG_DNS_CHECK_ADDRESS:
         cp 'U'
         jp nz,FAIL_ORIG_UDP_SEGMENT
         call ORIGINAL_UDP_API_TEST
+        ld hl,SCREEN_ORIG_UDP_OK
+        call SCREENPRINT
 
         ; W5100 IPRAW mode with ICMP protocol.
         ld a,($1001)
@@ -2461,6 +2469,12 @@ EFPRINT:
 ; Print a zero-terminated string through the original Spectranet ROM API.
 ; Preserve HL because callers may reuse the same message for Port #EF.
 SCREENPRINT:
+        ; Keep only the latest checkpoint visible so the screen identifies
+        ; the last completed API stage instead of accumulating unreadable text.
+        push hl
+        ld hl,$3E30                ; original CLEAR42 jump-table entry
+        call $3FFA                 ; HLCALL
+        pop hl
         push hl
         ld ix,$3E2D                ; original PRINT42 jump-table entry
         call $3FFD                 ; IXCALL
@@ -2474,9 +2488,21 @@ MSG_ROM_API_SCREEN:
 MSG_ROM_API:
         db "ORIGINAL ROM HLCALL / IXCALL DISPATCH: OK",13,10,0
 SCREEN_ORIG_SOCKET_CALL:
-        db "SOCKET API: CALLING",0
+        db "SOCKET API: CALLING",13,10,0
 SCREEN_ORIG_SOCKET_RETURN:
-        db "SOCKET API: RETURNED",0
+        db "SOCKET API: RETURNED",13,10,0
+SCREEN_ORIG_SOCKET_OPEN:
+        db "ROM SOCKET OPEN: OK",13,10,0
+SCREEN_ORIG_SOCKET_CLOSE:
+        db "ROM SOCKET CLOSE: OK",13,10,0
+SCREEN_ORIG_DNS_OK:
+        db "ROM GETHOSTBYNAME: OK",13,10,0
+SCREEN_ORIG_UDP_OK:
+        db "ROM UDP SENDTO/RECVFROM: OK",13,10,0
+SCREEN_ORIG_TCP_CONNECT:
+        db "ROM TCP CONNECT: OK",13,10,0
+SCREEN_ORIG_TCP_RECV:
+        db "ROM TCP HTTP RECV: OK",13,10,0
 SCREEN_ERR_ORIG_SOCKET_OPEN:
         db "SOCKET API: FAILED",0
 MSG_ORIG_SOCKET_OPEN:
@@ -3241,6 +3267,8 @@ ORIG_UDP_CHECK_SOURCE:
         jp nz,FAIL_ORIG_TCP_CONNECT
         ld hl,MSG_ORIG_TCP_CONNECT
         call EFPRINT
+        ld hl,SCREEN_ORIG_TCP_CONNECT
+        call SCREENPRINT
 
         ; SEND takes A=fd, DE=source buffer, BC=length.
         ld a,(ORIGINAL_SOCKET_FD)
@@ -3355,6 +3383,8 @@ ORIG_TCP_HAVE_FIVE:
         jp nz,FAIL_ORIG_TCP_DATA
         ld hl,MSG_ORIG_TCP_RECV
         call EFPRINT
+        ld hl,SCREEN_ORIG_TCP_RECV
+        call SCREENPRINT
 
         ; Close the connected descriptor through the original ROM API.
         ld a,(ORIGINAL_SOCKET_FD)
