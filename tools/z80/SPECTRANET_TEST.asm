@@ -1527,6 +1527,28 @@ REFUSED_CONNECT_READY:
         or a
         jp nz,FAIL_REFUSED_STATE
 
+        ; Interrupt masks are writable independently of the latched causes.
+        ; Masking must not erase Sn_IR or the common IR summary.
+        ld a,$00
+        ld ($1016),a            ; common IMR = 0
+        ld ($142C),a            ; S0_IMR = 0
+        ld a,($1016)
+        or a
+        jp nz,FAIL_IRQ_MASK
+        ld a,($142C)
+        or a
+        jp nz,FAIL_IRQ_MASK
+        ld a,($1402)
+        and $08
+        jp z,FAIL_IRQ_MASK
+        ld a,($1015)
+        and $01
+        jp z,FAIL_IRQ_MASK
+        ld a,$0F
+        ld ($1016),a            ; restore common socket interrupt mask
+        ld a,$1F
+        ld ($142C),a            ; restore S0 interrupt mask
+
         ; A socket TIMEOUT must assert its bit in the common IR summary.
         ; Clearing Sn_IR is write-one-to-clear and must deassert that summary.
         ld a,($1015)            ; common IR, socket 0 summary = bit 0
@@ -1870,6 +1892,9 @@ FAIL_REFUSED_CONNECT:
 FAIL_IRQ_SUMMARY:
         ld hl,ERR_IRQ_SUMMARY
         jp REPORT_FAIL
+FAIL_IRQ_MASK:
+        ld hl,ERR_IRQ_MASK
+        jp REPORT_FAIL
 FAIL_REFUSED_STATE:
         ld hl,ERR_REFUSED_STATE
         jp REPORT_FAIL
@@ -1982,6 +2007,8 @@ MSG_REFUSED:
         db "W5100 TCP REFUSED CONNECT / TIMEOUT FLAG: OK",13,10,0
 MSG_IRQ_SUMMARY:
         db "W5100 GLOBAL SOCKET IRQ SUMMARY / W1C: OK",13,10,0
+MSG_IRQ_MASK:
+        db "W5100 INTERRUPT MASK / IR RETENTION: OK",13,10,0
 MSG_RECOVERY:
         db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
 MSG_PARTIAL_RX:
@@ -2075,6 +2102,8 @@ ERR_REFUSED_CONNECT:
         db "FAIL: CLOSED TCP PORT DID NOT REPORT CONNECT ERROR",13,10,0
 ERR_IRQ_SUMMARY:
         db "FAIL: W5100 GLOBAL SOCKET IRQ SUMMARY / W1C",13,10,0
+ERR_IRQ_MASK:
+        db "FAIL: W5100 INTERRUPT MASK / IR RETENTION",13,10,0
 ERR_REFUSED_STATE:
         db "FAIL: REFUSED TCP SOCKET NOT CLOSED",13,10,0
 ERR_RECOVERY_OPEN:
