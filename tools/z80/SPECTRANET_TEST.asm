@@ -3237,6 +3237,24 @@ TNFS_FILE_DUMP_LOOP:
 TNFS_FILE_DATA_OK:
         ld hl,MSG_TNFS_FILE_READ_OK
         call EFPRINT
+
+        ; Read the next 32-byte block through the same open descriptor.
+        ; This verifies that the file position advances between READ calls.
+        ld a,(TNFS_FILE_HANDLE)
+        ld bc,32
+        ld de,TNFS_FILE_BUFFER
+        ld hl,$3EC9                 ; original TNFS READ vector
+        call $3FFA                  ; HLCALL
+        jp c,TNFS_FILE_READ2_FAIL
+        ld a,b
+        or a
+        jp nz,TNFS_FILE_READ2_FAIL
+        ld a,c
+        cp 32
+        jp nz,TNFS_FILE_READ2_FAIL
+        ld hl,MSG_TNFS_FILE_READ2_OK
+        call EFPRINT
+
         ld a,(TNFS_FILE_HANDLE)
         ld hl,$3ED2                 ; original TNFS CLOSE vector
         call $3FFA
@@ -3251,6 +3269,11 @@ TNFS_FILE_OPEN_FAIL:
         call EFPRINT
         scf
         ret
+
+TNFS_FILE_READ2_FAIL:
+        ld hl,MSG_TNFS_FILE_READ2_FAIL
+        call EFPRINT
+        jp TNFS_FILE_READ_FAIL_CLOSE
 
 TNFS_FILE_READ_FAIL_CLOSE:
         ld hl,MSG_TNFS_FILE_READ_FAIL
@@ -4266,12 +4289,16 @@ MSG_TNFS_FILE_OPEN_OK:
         db "  FILE OPEN: OK",13,10,0
 MSG_TNFS_FILE_READ_OK:
         db "  FILE READ: OK (32 BYTES)",13,10,0
+MSG_TNFS_FILE_READ2_OK:
+        db "  FILE READ #2: OK (NEXT 32 BYTES)",13,10,0
 MSG_TNFS_FILE_CLOSE_OK:
         db "  FILE CLOSE: OK",13,10,0
 MSG_TNFS_FILE_OPEN_FAIL:
         db "  FILE OPEN: FAIL",13,10,0
 MSG_TNFS_FILE_READ_FAIL:
         db "  FILE READ: FAIL / SHORT READ OR ERROR",13,10,0
+MSG_TNFS_FILE_READ2_FAIL:
+        db "  FILE READ #2: FAIL / SHORT READ OR ERROR",13,10,0
 MSG_TNFS_FILE_CLOSE_FAIL:
         db "  FILE CLOSE: FAIL",13,10,0
 
