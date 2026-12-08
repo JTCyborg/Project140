@@ -417,6 +417,240 @@ DNS_REPLY_READY:
         ld a,($2034)
         ld (TCP_IP+3),a
 
+        ; Open two independent UDP sockets and send separate DNS queries
+        ; before waiting for either response. Transaction IDs differ so the
+        ; two RX buffers can be checked independently.
+        ld a,$02
+        ld ($1400),a            ; S0 UDP
+        ld a,$C0
+        ld ($1404),a            ; S0 local port C010h
+        ld a,$10
+        ld ($1405),a
+        ld a,($1001)
+        ld ($140C),a
+        ld a,($1002)
+        ld ($140D),a
+        ld a,($1003)
+        ld ($140E),a
+        ld a,($1004)
+        ld ($140F),a
+        xor a
+        ld ($1410),a
+        ld a,53
+        ld ($1411),a
+
+        ld a,$02
+        ld ($1500),a            ; S1 UDP
+        ld a,$C0
+        ld ($1504),a            ; S1 local port C011h
+        ld a,$11
+        ld ($1505),a
+        ld a,($1001)
+        ld ($150C),a
+        ld a,($1002)
+        ld ($150D),a
+        ld a,($1003)
+        ld ($150E),a
+        ld a,($1004)
+        ld ($150F),a
+        xor a
+        ld ($1510),a
+        ld a,53
+        ld ($1511),a
+
+        ld a,$01
+        ld ($1401),a            ; S0 OPEN
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_UDP_MULTI_OPEN
+        ld a,$01
+        ld ($1501),a            ; S1 OPEN
+        ld a,($1503)
+        cp $22
+        jp nz,FAIL_UDP_MULTI_OPEN
+
+        ; TX sockets 0 and 1 occupy separate 2 KiB regions on page 44h.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,DNS_QUERY
+        ld de,$2000
+        ld bc,DNS_QUERY_END-DNS_QUERY
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,DNS_QUERY_END-DNS_QUERY
+        ld ($1425),a
+
+        ld hl,DNS_QUERY2
+        ld de,$2800
+        ld bc,DNS_QUERY2_END-DNS_QUERY2
+        ldir
+        xor a
+        ld ($1524),a
+        ld a,DNS_QUERY2_END-DNS_QUERY2
+        ld ($1525),a
+
+        ; Queue both UDP sends without waiting between them.
+        ld a,$20
+        ld ($1401),a
+        ld a,$20
+        ld ($1501),a
+        ld b,100
+WAIT_UDP_MULTI_SEND:
+        ld a,($1402)
+        and $10
+        jr z,CHECK_UDP_MULTI_SEND
+        ld a,($1502)
+        and $10
+        jr nz,UDP_MULTI_SEND_READY
+CHECK_UDP_MULTI_SEND:
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_UDP_MULTI_SEND
+        ld a,($1502)
+        and $08
+        jp nz,FAIL_UDP_MULTI_SEND
+        call WAIT_TICK
+        djnz WAIT_UDP_MULTI_SEND
+        jp FAIL_UDP_MULTI_SEND
+
+UDP_MULTI_SEND_READY:
+        ld hl,MSG_UDP_MULTI_SEND
+        call EFPRINT
+
+        ; Wait for at least the 8-byte UDP header and 12-byte DNS header
+        ; in both independently serviced receive buffers.
+        ld b,150
+WAIT_UDP_MULTI_REPLY:
+        ld a,($1426)
+        or a
+        jr nz,CHECK_UDP_MULTI_RX1
+        ld a,($1427)
+        cp 20
+        jr nc,CHECK_UDP_MULTI_RX1
+        jp WAIT_UDP_MULTI_MORE
+CHECK_UDP_MULTI_RX1:
+        ld a,($1526)
+        or a
+        jr nz,UDP_MULTI_REPLY_READY
+        ld a,($1527)
+        cp 20
+        jr nc,UDP_MULTI_REPLY_READY
+WAIT_UDP_MULTI_MORE:
+        call WAIT_TICK
+        djnz WAIT_UDP_MULTI_REPLY
+        jp FAIL_UDP_MULTI_TIMEOUT
+
+UDP_MULTI_REPLY_READY:
+        ; Check socket 0 UDP source header and DNS transaction ID 1401h.
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        ld b,a
+        ld a,($1001)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2001)
+        ld b,a
+        ld a,($1002)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2002)
+        ld b,a
+        ld a,($1003)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2003)
+        ld b,a
+        ld a,($1004)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2004)
+        or a
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2005)
+        cp 53
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2008)
+        cp $14
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2009)
+        cp $01
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($200A)
+        and $80
+        jp z,FAIL_UDP_MULTI_DATA
+        ld a,($200B)
+        and $0F
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($200E)
+        ld b,a
+        ld a,($200F)
+        or b
+        jp z,FAIL_UDP_MULTI_DATA
+
+        ; Check socket 1's separate RX region and transaction ID 1402h.
+        ld a,($2800)
+        ld b,a
+        ld a,($1001)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2801)
+        ld b,a
+        ld a,($1002)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2802)
+        ld b,a
+        ld a,($1003)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2803)
+        ld b,a
+        ld a,($1004)
+        cp b
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2804)
+        or a
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2805)
+        cp 53
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2808)
+        cp $14
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($2809)
+        cp $02
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($280A)
+        and $80
+        jp z,FAIL_UDP_MULTI_DATA
+        ld a,($280B)
+        and $0F
+        jp nz,FAIL_UDP_MULTI_DATA
+        ld a,($280E)
+        ld b,a
+        ld a,($280F)
+        or b
+        jp z,FAIL_UDP_MULTI_DATA
+
+        ld hl,MSG_UDP_MULTI_RECV
+        call EFPRINT
+        ld a,$10
+        ld ($1401),a            ; S0 CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_UDP_MULTI_CLOSE
+        ld a,$10
+        ld ($1501),a            ; S1 CLOSE
+        ld a,($1503)
+        or a
+        jp nz,FAIL_UDP_MULTI_CLOSE
+        ld hl,MSG_UDP_MULTI_CLOSE
+        call EFPRINT
+
         ; Connect to the DNS-resolved example.com address on HTTP port 80.
         ; No local echo server is involved: this is a real external TCP test.
         ld a,$01
@@ -1089,6 +1323,21 @@ FAIL_TCP_DATA:
 FAIL_TCP_CLOSE:
         ld hl,ERR_TCP_CLOSE
         jp REPORT_FAIL
+FAIL_UDP_MULTI_OPEN:
+        ld hl,ERR_UDP_MULTI_OPEN
+        jp REPORT_FAIL
+FAIL_UDP_MULTI_SEND:
+        ld hl,ERR_UDP_MULTI_SEND
+        jp REPORT_FAIL
+FAIL_UDP_MULTI_TIMEOUT:
+        ld hl,ERR_UDP_MULTI_TIMEOUT
+        jp REPORT_FAIL
+FAIL_UDP_MULTI_DATA:
+        ld hl,ERR_UDP_MULTI_DATA
+        jp REPORT_FAIL
+FAIL_UDP_MULTI_CLOSE:
+        ld hl,ERR_UDP_MULTI_CLOSE
+        jp REPORT_FAIL
 FAIL_MULTI_OPEN:
         ld hl,ERR_MULTI_OPEN
         jp REPORT_FAIL
@@ -1187,6 +1436,12 @@ MSG_DNS_RECV:
         db "W5100 DNS RESPONSE FOR EXAMPLE.COM: OK",13,10,0
 MSG_DNS_CLOSE:
         db "W5100 UDP SOCKET CLOSE / CLOSED: OK",13,10,0
+MSG_UDP_MULTI_SEND:
+        db "W5100 TWO UDP SOCKETS: DNS QUERIES SENT",13,10,0
+MSG_UDP_MULTI_RECV:
+        db "W5100 TWO UDP SOCKETS: DNS RESPONSES OK",13,10,0
+MSG_UDP_MULTI_CLOSE:
+        db "W5100 TWO UDP SOCKETS: CLOSED",13,10,0
 MSG_TCP_CONNECT:
         db "W5100 EXTERNAL TCP CONNECT TO EXAMPLE.COM: OK",13,10,0
 MSG_TCP_SEND:
@@ -1248,6 +1503,16 @@ ERR_DNS_DATA:
         db "FAIL: DNS RESPONSE ID / FLAGS / ANSWERS",13,10,0
 ERR_DNS_CLOSE:
         db "FAIL: W5100 UDP SOCKET CLOSE / CLOSED",13,10,0
+ERR_UDP_MULTI_OPEN:
+        db "FAIL: TWO UDP SOCKET OPEN",13,10,0
+ERR_UDP_MULTI_SEND:
+        db "FAIL: TWO UDP SOCKET SEND",13,10,0
+ERR_UDP_MULTI_TIMEOUT:
+        db "FAIL: TWO UDP SOCKET DNS RESPONSE TIMEOUT",13,10,0
+ERR_UDP_MULTI_DATA:
+        db "FAIL: TWO UDP SOCKET DNS RESPONSE DATA",13,10,0
+ERR_UDP_MULTI_CLOSE:
+        db "FAIL: TWO UDP SOCKET CLOSE",13,10,0
 ERR_TCP_OPEN:
         db "FAIL: W5100 TCP SOCKET OPEN",13,10,0
 ERR_TCP_CONNECT:
@@ -1292,6 +1557,11 @@ DNS_QUERY:
         db $14,$01,$01,$00,$00,$01,$00,$00,$00,$00,$00,$00
         db $07,"example",$03,"com",$00,$00,$01,$00,$01
 DNS_QUERY_END:
+
+DNS_QUERY2:
+        db $14,$02,$01,$00,$00,$01,$00,$00,$00,$00,$00,$00
+        db $07,"example",$03,"com",$00,$00,$01,$00,$01
+DNS_QUERY2_END:
 
 TCP_IP:
         ds 4
