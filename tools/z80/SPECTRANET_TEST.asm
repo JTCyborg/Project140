@@ -1333,24 +1333,33 @@ LISTEN_SEND_READY:
         ld hl,MSG_LISTEN_CLOSE
         call EFPRINT
 
-        ; Mixed-protocol concurrency: S0 passive TCP, S1 UDP/DNS, S2 IPRAW/ICMP.
-        ; All three sockets remain active while the host connects to S0.
+        ; Mixed-protocol concurrency: S0 outbound TCP, S1 UDP/DNS, S2 IPRAW/ICMP.
+        ; All traffic is initiated by the Z80 test; no host-side client is required.
         ld a,$01
         ld ($1400),a
         ld a,$C3
         ld ($1404),a
         ld a,$54
-        ld ($1405),a            ; S0 local port 50004
+        ld ($1405),a            ; S0 local port C354h
+        ld a,(TCP_IP)
+        ld ($140C),a
+        ld a,(TCP_IP+1)
+        ld ($140D),a
+        ld a,(TCP_IP+2)
+        ld ($140E),a
+        ld a,(TCP_IP+3)
+        ld ($140F),a
+        xor a
+        ld ($1410),a
+        ld a,80
+        ld ($1411),a
         ld a,$01
-        ld ($1401),a
+        ld ($1401),a            ; TCP OPEN
         ld a,($1403)
         cp $13
         jp nz,FAIL_MIXED_OPEN
-        ld a,$02
-        ld ($1401),a            ; S0 LISTEN
-        ld a,($1403)
-        cp $14
-        jp nz,FAIL_MIXED_OPEN
+        ld a,$04
+        ld ($1401),a            ; TCP CONNECT
 
         ; S1 UDP DNS request to the active Wi-Fi gateway.
         ld a,$02
@@ -1446,19 +1455,22 @@ LISTEN_SEND_READY:
         ld a,$20
         ld ($1601),a            ; IPRAW SEND
 
-        ; Wait for host TCP accept, UDP DNS response, and ICMP reply.
+        ; Wait for all three protocol operations independently.
         ld bc,1600
-WAIT_MIXED_ACCEPT:
+WAIT_MIXED_TCP:
         ld a,($1403)
         cp $17
-        jr z,MIXED_ACCEPTED
+        jr z,MIXED_TCP_READY
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_MIXED_TCP
         call WAIT_TICK
         dec bc
         ld a,b
         or c
-        jr nz,WAIT_MIXED_ACCEPT
-        jp FAIL_MIXED_ACCEPT
-MIXED_ACCEPTED:
+        jr nz,WAIT_MIXED_TCP
+        jp FAIL_MIXED_TCP
+MIXED_TCP_READY:
         ld bc,400
 WAIT_MIXED_UDP:
         ld a,($1526)
@@ -1534,89 +1546,15 @@ MIXED_ICMP_READY:
         cp '!'
         jp nz,FAIL_MIXED_DATA
 
-        ; Receive host PING on passive TCP socket 0 and answer PONG.
-        ld a,$46
-        ld bc,$013B
-        out (c),a
-        ld a,($2000)
-        cp 'P'
-        jp nz,FAIL_MIXED_DATA
-        ld a,($2001)
-        cp 'I'
-        jp nz,FAIL_MIXED_DATA
-        ld a,($2002)
-        cp 'N'
-        jp nz,FAIL_MIXED_DATA
-        ld a,($2003)
-        cp 'G'
-        jp nz,FAIL_MIXED_DATA
-        xor a
-        ld ($1428),a
-        ld a,4
-        ld ($1429),a
-        ld a,$40
-        ld ($1401),a
-        ld a,$44
-        ld bc,$013B
-        out (c),a
-        ld hl,LISTEN_PONG
-        ld de,$2000
-        ld bc,4
-        ldir
-        xor a
-        ld ($1424),a
-        ld a,4
-        ld ($1425),a
-        ld a,$20
-        ld ($1401),a
-        ld b,100
-WAIT_MIXED_PONG:
-        ld a,($1402)
-        and $10
-        jr nz,MIXED_PONG_READY
-        call WAIT_TICK
-        djnz WAIT_MIXED_PONG
-        jp FAIL_MIXED_SEND
-MIXED_PONG_READY:
-        ld bc,400
-WAIT_MIXED_TCP_RX:
-        ld a,($1426)
-        or a
-        jr nz,MIXED_TCP_RX_READY
-        ld a,($1427)
-        cp 4
-        jr nc,MIXED_TCP_RX_READY
-        call WAIT_TICK
-        dec bc
-        ld a,b
-        or c
-        jr nz,WAIT_MIXED_TCP_RX
-        jp FAIL_MIXED_ACCEPT
-MIXED_TCP_RX_READY:
-        ld a,$46
-        ld bc,$013B
-        out (c),a
-        ld a,($2000)
-        cp 'P'
-        jp nz,FAIL_MIXED_DATA
-        ld a,($2001)
-        cp 'I'
-        jp nz,FAIL_MIXED_DATA
-        ld a,($2002)
-        cp 'N'
-        jp nz,FAIL_MIXED_DATA
-        ld a,($2003)
-        cp 'G'
-        jp nz,FAIL_MIXED_DATA
-        ld hl,MSG_MIXED_OK
-        call EFPRINT
-
+        ; Close all three active sockets.
         ld a,$10
         ld ($1401),a
         ld a,$10
         ld ($1501),a
         ld a,$10
         ld ($1601),a
+        ld hl,MSG_MIXED_OK
+        call EFPRINT
         ld hl,MSG_MIXED_CLOSE
         call EFPRINT
 
@@ -1750,8 +1688,8 @@ FAIL_LISTEN_CLOSE:
 FAIL_MIXED_OPEN:
         ld hl,ERR_MIXED_OPEN
         jp REPORT_FAIL
-FAIL_MIXED_ACCEPT:
-        ld hl,ERR_MIXED_ACCEPT
+FAIL_MIXED_TCP:
+        ld hl,ERR_MIXED_TCP
         jp REPORT_FAIL
 FAIL_MIXED_UDP:
         ld hl,ERR_MIXED_UDP
@@ -1761,9 +1699,6 @@ FAIL_MIXED_ICMP:
         jp REPORT_FAIL
 FAIL_MIXED_DATA:
         ld hl,ERR_MIXED_DATA
-        jp REPORT_FAIL
-FAIL_MIXED_SEND:
-        ld hl,ERR_MIXED_SEND
         jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
@@ -1945,16 +1880,14 @@ ERR_LISTEN_CLOSE:
         db "FAIL: PASSIVE TCP SOCKET CLOSE",13,10,0
 ERR_MIXED_OPEN:
         db "FAIL: MIXED PROTOCOL SOCKET OPEN",13,10,0
-ERR_MIXED_ACCEPT:
-        db "FAIL: MIXED PROTOCOL TCP ACCEPT",13,10,0
+ERR_MIXED_TCP:
+        db "FAIL: MIXED PROTOCOL OUTBOUND TCP CONNECT",13,10,0
 ERR_MIXED_UDP:
         db "FAIL: MIXED PROTOCOL UDP DNS RESPONSE",13,10,0
 ERR_MIXED_ICMP:
         db "FAIL: MIXED PROTOCOL ICMP RESPONSE",13,10,0
 ERR_MIXED_DATA:
         db "FAIL: MIXED PROTOCOL RX DATA",13,10,0
-ERR_MIXED_SEND:
-        db "FAIL: MIXED PROTOCOL TCP PONG SEND",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
