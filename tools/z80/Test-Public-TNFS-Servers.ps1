@@ -81,10 +81,11 @@ function Get-TnfsStatusName {
         0x00 { "OK" }
         0x21 { "EOF" }
         0x02 { "ENOENT" }
-        0x05 { "EIO" }
+        0x05 { "E2BIG" }
         0x06 { "EBADF" }
-        0x16 { "EINVAL" }
-        0x26 { "ENOSYS" }
+        0x0E { "EINVAL" }
+        0x16 { "ENOSYS" }
+        0xFF { "Invalid TNFS handle" }
         default { "0x{0:X2}" -f $Status }
     }
 }
@@ -123,7 +124,7 @@ foreach ($server in $servers) {
         $client.Connect($address, $Port)
 
         # MOUNT request: TNFS 1.0, source "/", empty username and password.
-        [byte[]]$mountPayload = @(0x01, 0x00, 0x2F, 0x00, 0x00, 0x00)
+        [byte[]]$mountPayload = @(0x00, 0x01, 0x2F, 0x00, 0x00, 0x00)
         $mount = Invoke-TnfsRequest -Client $client -SessionId 0 -Command 0x00 -Payload $mountPayload
         if ($mount.Status -ne 0) {
             throw ("MOUNT rejected: {0}" -f (Get-TnfsStatusName $mount.Status))
@@ -224,8 +225,8 @@ if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path $repoRoot "public_tnfs_probe.txt"
 }
 $fullOutputPath = [System.IO.Path]::GetFullPath($OutputPath)
-$script:LogLines | Set-Content -LiteralPath $fullOutputPath -Encoding UTF8
 Write-Log ("Log saved: {0}" -f $fullOutputPath)
+$script:LogLines | Set-Content -LiteralPath $fullOutputPath -Encoding UTF8
 
 if ($script:Failed -gt 0) {
     exit 1
