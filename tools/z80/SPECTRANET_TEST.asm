@@ -1556,8 +1556,6 @@ PARTIAL_RX_SIZE_OK:
         ld ($1401),a            ; RECV first 10 bytes
         ld a,($1426)
         ld b,a
-        ld a,(RX_TOTAL_HI)
-        ld c,a
         ; Expected remaining = original RX_RSR - 10 (16-bit).
         ld a,(RX_TOTAL_LO)
         sub 10
@@ -1590,9 +1588,6 @@ PARTIAL_RX_SIZE_OK:
         ld a,($1402)
         and $04
         jp nz,FAIL_PARTIAL_RX
-        ld hl,MSG_PARTIAL_RX
-        call EFPRINT
-
         ld a,$10
         ld ($1401),a            ; CLOSE
         ld a,($1403)
@@ -1605,6 +1600,8 @@ PARTIAL_RX_SIZE_OK:
         dec a
         ld (RETRY_COUNT),a
         jp nz,LIFECYCLE_REPEAT
+        ld hl,MSG_PARTIAL_RX
+        call EFPRINT
         ld hl,MSG_RECOVERY
         call EFPRINT
 
