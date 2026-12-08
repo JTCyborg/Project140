@@ -8,6 +8,7 @@ $ErrorActionPreference = "Stop"
 
 $servers = @(
     @{ Host = "vexed4.alioth.net";       Source = "Spectranet original public server" },
+    @{ Host = "boot.speccytools.org";    Source = "Spectranet decentralized TNFS index boot server" },
     @{ Host = "tnfs.bytedelight.com";    Source = "ByteDelight official server" },
     @{ Host = "tnfs.markround.com";     Source = "Mark Round games and software archive" },
     @{ Host = "nihirash.net";           Source = "Gopher client" },
