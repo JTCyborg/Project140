@@ -853,13 +853,18 @@ void z80loop()
       // Sample it throughout the frame so a pending network interrupt is
       // delivered even after the ULA interrupt window has ended.
       const bool spectranet_int = spectranet_irq_pending();
-      if (spectranet_int && cpu.iff1 && cpu.t != cpu.eipos &&
+      // A frame interrupt may become pending while executing the body
+      // of a frame, after the short ULA INT window. Preserve it so HALT
+      // instructions used by firmware timing loops wake on the next frame.
+      if ((cpu.int_pend || spectranet_int) && cpu.iff1 && cpu.t != cpu.eipos &&
           !((conf.mem_model == MM_ATM710 || conf.mem_model == MM_ATM3) &&
               !(comp.pFF77 & 0x20)))
       {
          const unsigned char int_vector = cpu.IntVec();
-         printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\n", int_vector);
-         fflush(stdout);
+         if (spectranet_int) {
+            printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\\n", int_vector);
+            fflush(stdout);
+         }
          handle_int(&cpu, int_vector);
       }
 #ifdef Z80_DBG
