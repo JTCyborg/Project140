@@ -459,7 +459,7 @@ namespace
                     // Prefer the adapter's configured DNS servers; the
                     // gateway is a practical fallback for home routers.
                     unsigned dns_count = 0;
-                    for (IP_ADAPTER_DNS_SERVER_ADDRESS_LH* dns =
+                    for (IP_ADAPTER_DNS_SERVER_ADDRESS_XP* dns =
                         adapter->FirstDnsServerAddress;
                         dns && dns_count < 2; dns = dns->Next)
                     {
