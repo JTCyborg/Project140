@@ -1333,6 +1333,263 @@ LISTEN_SEND_READY:
         ld hl,MSG_LISTEN_CLOSE
         call EFPRINT
 
+        ; Mixed-protocol concurrency: S0 passive TCP, S1 UDP/DNS, S2 IPRAW/ICMP.
+        ; All three sockets remain active while the host connects to S0.
+        ld a,$01
+        ld ($1400),a
+        ld a,$C3
+        ld ($1404),a
+        ld a,$54
+        ld ($1405),a            ; S0 local port 50004
+        ld a,$01
+        ld ($1401),a
+        ld a,($1403)
+        cp $13
+        jp nz,FAIL_MIXED_OPEN
+        ld a,$02
+        ld ($1401),a            ; S0 LISTEN
+        ld a,($1403)
+        cp $14
+        jp nz,FAIL_MIXED_OPEN
+
+        ; S1 UDP DNS request to the active Wi-Fi gateway.
+        ld a,$02
+        ld ($1500),a
+        ld a,$C0
+        ld ($1504),a
+        ld a,$20
+        ld ($1505),a            ; local port C020h
+        ld a,($1001)
+        ld ($150C),a
+        ld a,($1002)
+        ld ($150D),a
+        ld a,($1003)
+        ld ($150E),a
+        ld a,($1004)
+        ld ($150F),a
+        xor a
+        ld ($1510),a
+        ld a,53
+        ld ($1511),a
+        ld a,$01
+        ld ($1501),a
+        ld a,($1503)
+        cp $22
+        jp nz,FAIL_MIXED_OPEN
+
+        ; S2 IPRAW ICMP Echo Request to the same gateway.
+        ld a,($1001)
+        ld ($160C),a
+        ld a,($1002)
+        ld ($160D),a
+        ld a,($1003)
+        ld ($160E),a
+        ld a,($1004)
+        ld ($160F),a
+        ld a,$01
+        ld ($1614),a            ; Sn_PROTO = ICMP
+        ld a,$03
+        ld ($1600),a
+        ld a,$01
+        ld ($1601),a
+        ld a,($1603)
+        cp $32
+        jp nz,FAIL_MIXED_OPEN
+
+        ; Queue UDP DNS request in socket 1 TX region (page 44h + 2800h).
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,DNS_QUERY2
+        ld de,$2800
+        ld bc,DNS_QUERY2_END-DNS_QUERY2
+        ldir
+        xor a
+        ld ($1524),a
+        ld a,DNS_QUERY2_END-DNS_QUERY2
+        ld ($1525),a
+        ld a,$20
+        ld ($1501),a            ; UDP SEND
+
+        ; Build and send the 12-byte ICMP request in socket 2 TX region.
+        ld a,$45
+        ld bc,$013B
+        out (c),a
+        ld a,$08
+        ld ($2000),a
+        xor a
+        ld ($2001),a
+        ld a,$61
+        ld ($2002),a
+        ld a,$69
+        ld ($2003),a
+        ld a,$12
+        ld ($2004),a
+        ld a,$34
+        ld ($2005),a
+        xor a
+        ld ($2006),a
+        inc a
+        ld ($2007),a
+        ld a,'M'
+        ld ($2008),a
+        ld a,'I'
+        ld ($2009),a
+        ld a,'X'
+        ld ($200A),a
+        ld a,'!'
+        ld ($200B),a
+        xor a
+        ld ($1624),a
+        ld a,12
+        ld ($1625),a
+        ld a,$20
+        ld ($1601),a            ; IPRAW SEND
+
+        ; Wait for host TCP accept, UDP DNS response, and ICMP reply.
+        ld bc,1600
+WAIT_MIXED_ACCEPT:
+        ld a,($1403)
+        cp $17
+        jr z,MIXED_ACCEPTED
+        call WAIT_TICK
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_MIXED_ACCEPT
+        jp FAIL_MIXED_ACCEPT
+MIXED_ACCEPTED:
+        ld bc,400
+WAIT_MIXED_UDP:
+        ld a,($1526)
+        or a
+        jr nz,MIXED_UDP_READY
+        ld a,($1527)
+        cp 20
+        jr nc,MIXED_UDP_READY
+        call WAIT_TICK
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_MIXED_UDP
+        jp FAIL_MIXED_UDP
+MIXED_UDP_READY:
+        ld bc,400
+WAIT_MIXED_ICMP:
+        ld a,($1626)
+        or a
+        jr nz,MIXED_ICMP_READY
+        ld a,($1627)
+        cp 18
+        jr nc,MIXED_ICMP_READY
+        call WAIT_TICK
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_MIXED_ICMP
+        jp FAIL_MIXED_ICMP
+
+        ; Confirm DNS response transaction ID 1402h in socket 1 RX area.
+MIXED_ICMP_READY:
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2808)
+        cp $14
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2809)
+        cp $02
+        jp nz,FAIL_MIXED_DATA
+        ld a,($280A)
+        and $80
+        jp z,FAIL_MIXED_DATA
+        ld a,($280B)
+        and $0F
+        jp nz,FAIL_MIXED_DATA
+
+        ; Confirm IPRAW source header and ICMP Echo Reply payload on S2.
+        ld a,$47
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        ld b,a
+        ld a,($1001)
+        cp b
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2001)
+        ld b,a
+        ld a,($1002)
+        cp b
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2006)
+        or a
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2007)
+        or a
+        jp nz,FAIL_MIXED_DATA
+        ld a,($200E)
+        cp 'M'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2011)
+        cp '!'
+        jp nz,FAIL_MIXED_DATA
+
+        ; Receive host PING on passive TCP socket 0 and answer PONG.
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'P'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2001)
+        cp 'I'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2002)
+        cp 'N'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2003)
+        cp 'G'
+        jp nz,FAIL_MIXED_DATA
+        xor a
+        ld ($1428),a
+        ld a,4
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,LISTEN_PONG
+        ld de,$2000
+        ld bc,4
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,4
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a
+        ld b,100
+WAIT_MIXED_PONG:
+        ld a,($1402)
+        and $10
+        jr nz,MIXED_PONG_READY
+        call WAIT_TICK
+        djnz WAIT_MIXED_PONG
+        jp FAIL_MIXED_SEND
+MIXED_PONG_READY:
+        ld hl,MSG_MIXED_OK
+        call EFPRINT
+
+        ld a,$10
+        ld ($1401),a
+        ld a,$10
+        ld ($1501),a
+        ld a,$10
+        ld ($1601),a
+        ld hl,MSG_MIXED_CLOSE
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
