@@ -861,9 +861,10 @@ void z80loop()
          const unsigned trace_sp = cpu.sp & 0xFFFF;
          const unsigned char stack_lo = cpu.MemIf->rm(trace_sp);
          const unsigned char stack_hi = cpu.MemIf->rm((trace_sp + 1) & 0xFFFF);
-         printf("Spectranet: IRQ CODE #%03u PC=%04X OP=%02X %02X SP=%04X STACK=%02X%02X IFF1=%u IFF2=%u IM=%u\n",
+         printf("Spectranet: IRQ CODE #%03u PC=%04X OP=%02X %02X AF=%04X BC=%04X DE=%04X HL=%04X IX=%04X IY=%04X SP=%04X STACK=%02X%02X IFF1=%u IFF2=%u IM=%u\n",
             ++spectranet_irq_instruction_trace_count, trace_pc, trace_op,
-            trace_op2, trace_sp, stack_hi, stack_lo, cpu.iff1, cpu.iff2, cpu.im);
+            trace_op2, cpu.af, cpu.bc, cpu.de, cpu.hl, cpu.ix, cpu.iy,
+            trace_sp, stack_hi, stack_lo, cpu.iff1, cpu.iff2, cpu.im);
          fflush(stdout);
          if (spectranet_irq_instruction_trace_count >= 128)
             spectranet_irq_instruction_trace_active = false;
@@ -936,9 +937,10 @@ void z80loop()
          const unsigned trace_sp = cpu.sp & 0xFFFF;
          const unsigned char stack_lo = cpu.MemIf->rm(trace_sp);
          const unsigned char stack_hi = cpu.MemIf->rm((trace_sp + 1) & 0xFFFF);
-         printf("Spectranet: IRQ CODE #%03u PC=%04X OP=%02X %02X SP=%04X STACK=%02X%02X IFF1=%u IFF2=%u IM=%u\n",
+         printf("Spectranet: IRQ CODE #%03u PC=%04X OP=%02X %02X AF=%04X BC=%04X DE=%04X HL=%04X IX=%04X IY=%04X SP=%04X STACK=%02X%02X IFF1=%u IFF2=%u IM=%u\n",
             ++spectranet_irq_instruction_trace_count, trace_pc, trace_op,
-            trace_op2, trace_sp, stack_hi, stack_lo, cpu.iff1, cpu.iff2, cpu.im);
+            trace_op2, cpu.af, cpu.bc, cpu.de, cpu.hl, cpu.ix, cpu.iy,
+            trace_sp, stack_hi, stack_lo, cpu.iff1, cpu.iff2, cpu.im);
          fflush(stdout);
          if (spectranet_irq_instruction_trace_count >= 128)
             spectranet_irq_instruction_trace_active = false;
