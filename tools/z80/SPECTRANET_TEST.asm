@@ -575,6 +575,44 @@ TCP_REPLY_READY:
         ld ($1511),a
 
         ld a,$01
+        ld ($1600),a            ; S2 TCP
+        ld a,$C0
+        ld ($1604),a            ; S2 local port C004h
+        ld a,$04
+        ld ($1605),a
+        ld a,(TCP_IP)
+        ld ($160C),a
+        ld a,(TCP_IP+1)
+        ld ($160D),a
+        ld a,(TCP_IP+2)
+        ld ($160E),a
+        ld a,(TCP_IP+3)
+        ld ($160F),a
+        xor a
+        ld ($1610),a
+        ld a,80
+        ld ($1611),a
+
+        ld a,$01
+        ld ($1700),a            ; S3 TCP
+        ld a,$C0
+        ld ($1704),a            ; S3 local port C005h
+        ld a,$05
+        ld ($1705),a
+        ld a,(TCP_IP)
+        ld ($170C),a
+        ld a,(TCP_IP+1)
+        ld ($170D),a
+        ld a,(TCP_IP+2)
+        ld ($170E),a
+        ld a,(TCP_IP+3)
+        ld ($170F),a
+        xor a
+        ld ($1710),a
+        ld a,80
+        ld ($1711),a
+
+        ld a,$01
         ld ($1401),a            ; S0 OPEN
         ld a,($1403)
         cp $13
@@ -584,11 +622,25 @@ TCP_REPLY_READY:
         ld a,($1503)
         cp $13
         jp nz,FAIL_MULTI_OPEN
+        ld a,$01
+        ld ($1601),a            ; S2 OPEN
+        ld a,($1603)
+        cp $13
+        jp nz,FAIL_MULTI_OPEN
+        ld a,$01
+        ld ($1701),a            ; S3 OPEN
+        ld a,($1703)
+        cp $13
+        jp nz,FAIL_MULTI_OPEN
 
         ld a,$04
         ld ($1401),a            ; S0 CONNECT
         ld a,$04
         ld ($1501),a            ; S1 CONNECT
+        ld a,$04
+        ld ($1601),a            ; S2 CONNECT
+        ld a,$04
+        ld ($1701),a            ; S3 CONNECT
 
         ld b,250
 WAIT_MULTI_CONNECT:
@@ -597,12 +649,24 @@ WAIT_MULTI_CONNECT:
         jr nz,CHECK_MULTI_TIMEOUT
         ld a,($1503)
         cp $17
+        jr nz,CHECK_MULTI_TIMEOUT
+        ld a,($1603)
+        cp $17
+        jr nz,CHECK_MULTI_TIMEOUT
+        ld a,($1703)
+        cp $17
         jr z,MULTI_CONNECTED
 CHECK_MULTI_TIMEOUT:
         ld a,($1402)
         and $08
         jp nz,FAIL_MULTI_CONNECT
         ld a,($1502)
+        and $08
+        jp nz,FAIL_MULTI_CONNECT
+        ld a,($1602)
+        and $08
+        jp nz,FAIL_MULTI_CONNECT
+        ld a,($1702)
         and $08
         jp nz,FAIL_MULTI_CONNECT
         call WAIT_TICK
@@ -640,11 +704,36 @@ MULTI_CONNECTED:
         ld a,TCP_MULTI_REQUEST1_END-TCP_MULTI_REQUEST1
         ld ($1525),a
 
-        ; Queue SEND on both sockets before waiting for either completion.
+        ; Socket 2 and 3 TX buffers are on physical page 45h.
+        ld a,$45
+        ld bc,$013B
+        out (c),a
+        ld hl,TCP_MULTI_REQUEST0
+        ld de,$2000
+        ld bc,TCP_MULTI_REQUEST0_END-TCP_MULTI_REQUEST0
+        ldir
+        xor a
+        ld ($1624),a
+        ld a,TCP_MULTI_REQUEST0_END-TCP_MULTI_REQUEST0
+        ld ($1625),a
+        ld hl,TCP_MULTI_REQUEST1
+        ld de,$2800
+        ld bc,TCP_MULTI_REQUEST1_END-TCP_MULTI_REQUEST1
+        ldir
+        xor a
+        ld ($1724),a
+        ld a,TCP_MULTI_REQUEST1_END-TCP_MULTI_REQUEST1
+        ld ($1725),a
+
+        ; Queue SEND on all four sockets before waiting for completions.
         ld a,$20
         ld ($1401),a
         ld a,$20
         ld ($1501),a
+        ld a,$20
+        ld ($1601),a
+        ld a,$20
+        ld ($1701),a
 
         ld b,100
 WAIT_MULTI_SEND:
@@ -653,12 +742,24 @@ WAIT_MULTI_SEND:
         jr z,CHECK_MULTI_SEND_TIMEOUT
         ld a,($1502)
         and $10
+        jr z,CHECK_MULTI_SEND_TIMEOUT
+        ld a,($1602)
+        and $10
+        jr z,CHECK_MULTI_SEND_TIMEOUT
+        ld a,($1702)
+        and $10
         jr nz,MULTI_SEND_READY
 CHECK_MULTI_SEND_TIMEOUT:
         ld a,($1402)
         and $08
         jp nz,FAIL_MULTI_SEND
         ld a,($1502)
+        and $08
+        jp nz,FAIL_MULTI_SEND
+        ld a,($1602)
+        and $08
+        jp nz,FAIL_MULTI_SEND
+        ld a,($1702)
         and $08
         jp nz,FAIL_MULTI_SEND
         call WAIT_TICK
@@ -681,8 +782,22 @@ WAIT_MULTI_REPLY:
 CHECK_MULTI_REPLY_S1:
         ld a,($1526)
         or a
-        jr nz,MULTI_REPLY_READY
+        jr nz,CHECK_MULTI_REPLY_S2
         ld a,($1527)
+        cp 5
+        jr c,MULTI_REPLY_WAIT
+CHECK_MULTI_REPLY_S2:
+        ld a,($1626)
+        or a
+        jr nz,CHECK_MULTI_REPLY_S3
+        ld a,($1627)
+        cp 5
+        jr c,MULTI_REPLY_WAIT
+CHECK_MULTI_REPLY_S3:
+        ld a,($1726)
+        or a
+        jr nz,MULTI_REPLY_READY
+        ld a,($1727)
         cp 5
         jr nc,MULTI_REPLY_READY
 MULTI_REPLY_WAIT:
@@ -728,6 +843,41 @@ MULTI_REPLY_READY:
         ld a,($2804)
         cp '/'
         jp nz,FAIL_MULTI_DATA
+
+        ; Socket 2 and 3 RX buffers share physical page 47h.
+        ld a,$47
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'H'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2001)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2002)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2003)
+        cp 'P'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2004)
+        cp '/'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2800)
+        cp 'H'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2801)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2802)
+        cp 'T'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2803)
+        cp 'P'
+        jp nz,FAIL_MULTI_DATA
+        ld a,($2804)
+        cp '/'
+        jp nz,FAIL_MULTI_DATA
         ld hl,MSG_MULTI_RECV
         call EFPRINT
 
@@ -740,6 +890,16 @@ MULTI_REPLY_READY:
         ld a,$10
         ld ($1501),a            ; S1 CLOSE
         ld a,($1503)
+        or a
+        jp nz,FAIL_MULTI_CLOSE
+        ld a,$10
+        ld ($1601),a            ; S2 CLOSE
+        ld a,($1603)
+        or a
+        jp nz,FAIL_MULTI_CLOSE
+        ld a,$10
+        ld ($1701),a            ; S3 CLOSE
+        ld a,($1703)
         or a
         jp nz,FAIL_MULTI_CLOSE
         ld hl,MSG_MULTI_CLOSE
@@ -904,13 +1064,13 @@ MSG_TCP_RECV:
 MSG_TCP_CLOSE:
         db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_MULTI_CONNECT:
-        db "W5100 TWO SIMULTANEOUS TCP SOCKETS: CONNECTED",13,10,0
+        db "W5100 FOUR SIMULTANEOUS TCP SOCKETS: CONNECTED",13,10,0
 MSG_MULTI_SEND:
-        db "W5100 TWO TCP SOCKETS: SEND OK",13,10,0
+        db "W5100 FOUR TCP SOCKETS: SEND OK",13,10,0
 MSG_MULTI_RECV:
-        db "W5100 TWO TCP SOCKETS: HTTP RESPONSES OK",13,10,0
+        db "W5100 FOUR TCP SOCKETS: HTTP RESPONSES OK",13,10,0
 MSG_MULTI_CLOSE:
-        db "W5100 TWO TCP SOCKETS: CLOSED",13,10,0
+        db "W5100 FOUR TCP SOCKETS: CLOSED",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -961,17 +1121,17 @@ ERR_TCP_DATA:
 ERR_TCP_CLOSE:
         db "FAIL: W5100 TCP SOCKET CLOSE / CLOSED",13,10,0
 ERR_MULTI_OPEN:
-        db "FAIL: TWO TCP SOCKET OPEN",13,10,0
+        db "FAIL: FOUR TCP SOCKET OPEN",13,10,0
 ERR_MULTI_CONNECT:
-        db "FAIL: TWO SIMULTANEOUS TCP CONNECTIONS",13,10,0
+        db "FAIL: FOUR SIMULTANEOUS TCP CONNECTIONS",13,10,0
 ERR_MULTI_SEND:
-        db "FAIL: TWO TCP SOCKET SEND",13,10,0
+        db "FAIL: FOUR TCP SOCKET SEND",13,10,0
 ERR_MULTI_TIMEOUT:
-        db "FAIL: TWO TCP SOCKET RESPONSE TIMEOUT",13,10,0
+        db "FAIL: FOUR TCP SOCKET RESPONSE TIMEOUT",13,10,0
 ERR_MULTI_DATA:
-        db "FAIL: TWO TCP SOCKET HTTP RESPONSE DATA",13,10,0
+        db "FAIL: FOUR TCP SOCKET HTTP RESPONSE DATA",13,10,0
 ERR_MULTI_CLOSE:
-        db "FAIL: TWO TCP SOCKET CLOSE",13,10,0
+        db "FAIL: FOUR TCP SOCKET CLOSE",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
