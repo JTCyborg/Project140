@@ -614,7 +614,8 @@ MULTI_CONNECTED:
         call EFPRINT
 
         ; Prepare independent HTTP requests in the two physical TX buffers.
-        ; Socket 0 TX is page 44h; socket 1 TX is page 45h.
+        ; Socket 0 and socket 1 TX buffers share physical page 44h:
+        ; socket 0 occupies 2000h-27FFh, socket 1 occupies 2800h-2FFFh.
         ld a,$44
         ld bc,$013B
         out (c),a
@@ -627,11 +628,11 @@ MULTI_CONNECTED:
         ld a,TCP_MULTI_REQUEST0_END-TCP_MULTI_REQUEST0
         ld ($1425),a
 
-        ld a,$45
+        ld a,$44
         ld bc,$013B
         out (c),a
         ld hl,TCP_MULTI_REQUEST1
-        ld de,$2000
+        ld de,$2800
         ld bc,TCP_MULTI_REQUEST1_END-TCP_MULTI_REQUEST1
         ldir
         xor a
@@ -690,7 +691,8 @@ MULTI_REPLY_WAIT:
         jp FAIL_MULTI_TIMEOUT
 
 MULTI_REPLY_READY:
-        ; Socket 0 RX data lives on physical page 46h.
+        ; Socket 0 and socket 1 RX buffers share physical page 46h:
+        ; socket 0 starts at 2000h, socket 1 starts at 2800h.
         ld a,$46
         ld bc,$013B
         out (c),a
@@ -710,23 +712,20 @@ MULTI_REPLY_READY:
         cp '/'
         jp nz,FAIL_MULTI_DATA
 
-        ; Socket 1 RX data lives on physical page 47h. Verify it separately.
-        ld a,$47
-        ld bc,$013B
-        out (c),a
-        ld a,($2000)
+        ; Verify socket 1 response at its separate offset within page 46h.
+        ld a,($2800)
         cp 'H'
         jp nz,FAIL_MULTI_DATA
-        ld a,($2001)
+        ld a,($2801)
         cp 'T'
         jp nz,FAIL_MULTI_DATA
-        ld a,($2002)
+        ld a,($2802)
         cp 'T'
         jp nz,FAIL_MULTI_DATA
-        ld a,($2003)
+        ld a,($2803)
         cp 'P'
         jp nz,FAIL_MULTI_DATA
-        ld a,($2004)
+        ld a,($2804)
         cp '/'
         jp nz,FAIL_MULTI_DATA
         ld hl,MSG_MULTI_RECV
