@@ -144,6 +144,8 @@ namespace
     static bool g_tnfs_init_logged = false;
     static bool g_tnfs_trace_active = false;
     static unsigned g_tnfs_trace_count = 0;
+    static bool g_tnfs_io_trace_active = false;
+    static unsigned g_tnfs_io_trace_count = 0;
 
     enum flash_chip_type
     {
@@ -1186,6 +1188,8 @@ namespace
                         // The startup trace ends before the MOUNT reply is processed.
                         g_tnfs_trace_active = true;
                         g_tnfs_trace_count = 0;
+                        g_tnfs_io_trace_active = true;
+                        g_tnfs_io_trace_count = 0;
                         spectranet_debug_printf(
                             "Spectranet: TNFS response received; tracing next 256 M1 fetches\n");
                         const unsigned dump_length = received < 64 ?
@@ -1357,6 +1361,17 @@ namespace
                             "Spectranet: TNFS TX SID=%04X SEQ=%02X OP=%02X LEN=%d\n",
                             (unsigned)(packet[0] | (packet[1] << 8)),
                             packet[2], packet[3], sent);
+                        const unsigned tx_dump_length = sent < 32 ? (unsigned)sent : 32U;
+                        char tx_dump[32 * 3 + 1];
+                        unsigned tx_dump_pos = 0;
+                        for (unsigned i = 0; i < tx_dump_length; ++i)
+                        {
+                            tx_dump[tx_dump_pos++] = "0123456789ABCDEF"[packet[i] >> 4];
+                            tx_dump[tx_dump_pos++] = "0123456789ABCDEF"[packet[i] & 0x0F];
+                            if (i + 1 < tx_dump_length) tx_dump[tx_dump_pos++] = ' ';
+                        }
+                        tx_dump[tx_dump_pos] = 0;
+                        spectranet_debug_printf("Spectranet: TNFS TX DATA (%u/%d): %s\n", tx_dump_length, sent, tx_dump);
                     }
                     write_be16(sn + SN_TX_RD0, (unsigned short)(rd + sent));
                     state.send_remaining = 0;
@@ -1431,7 +1446,14 @@ namespace
 
         if (reg == SN_TX_FSR0 || reg == SN_TX_FSR0 + 1)
             update_tx_free(socket);
-        return socket_registers(socket)[reg];
+        const unsigned char read_value = socket_registers(socket)[reg];
+        if (g_tnfs_io_trace_active && g_tnfs_io_trace_count < 256)
+        {
+            ++g_tnfs_io_trace_count;
+            spectranet_debug_printf("Spectranet: TNFS W5100 READ #%03u OFF=%04X S%u REG=%02X VALUE=%02X\n", g_tnfs_io_trace_count, offset, socket, reg, read_value);
+            if (g_tnfs_io_trace_count == 256) g_tnfs_io_trace_active = false;
+        }
+        return read_value;
     }
 
     static void w5100_write(unsigned offset, unsigned char value)
@@ -1501,6 +1523,12 @@ namespace
             return;
 
         unsigned char* sn = socket_registers(socket);
+        if (g_tnfs_io_trace_active && g_tnfs_io_trace_count < 256)
+        {
+            ++g_tnfs_io_trace_count;
+            spectranet_debug_printf("Spectranet: TNFS W5100 WRITE #%03u OFF=%04X S%u REG=%02X VALUE=%02X\n", g_tnfs_io_trace_count, offset, socket, reg, value);
+            if (g_tnfs_io_trace_count == 256) g_tnfs_io_trace_active = false;
+        }
         if (reg == SN_CR)
         {
             sn[SN_CR] = value;
