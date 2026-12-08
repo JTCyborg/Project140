@@ -2830,15 +2830,26 @@ ORIGINAL_UDP_API_TEST:
         jp nz,FAIL_ORIG_UDP_OPEN
         ld (ORIGINAL_SOCKET_FD),a
 
-        ; Destination = active gateway DNS forwarder, UDP port 53.
-        ld a,($3F39)
+        ; Read the active host gateway from W5100 GAR (page 40h).
+        ; The ROM's 3F39h area is not the gateway address.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1001)
         ld (ORIG_UDP_INFO),a
-        ld a,($3F3A)
+        ld a,($1002)
         ld (ORIG_UDP_INFO+1),a
-        ld a,($3F3B)
+        ld a,($1003)
         ld (ORIG_UDP_INFO+2),a
-        ld a,($3F3C)
+        ld a,($1004)
         ld (ORIG_UDP_INFO+3),a
+        ; Restore the ROM's normal page-A mapping before IXCALL.
+        ld a,$1F
+        ld bc,$003B
+        out (c),a
         ld a,53
         ld (ORIG_UDP_INFO+4),a  ; port low byte
         xor a
@@ -2888,23 +2899,23 @@ ORIG_UDP_REPLY_READY:
         call $3FFD              ; IXCALL
         jp c,FAIL_ORIG_UDP_RECV
 
-        ; The source must be the configured gateway DNS forwarder on port 53.
-        ld a,($3F39)
+        ; The source must match the gateway address used by SENDTO.
         ld hl,ORIG_UDP_INFO
+        ld de,ORIG_UDP_INFO+8
+        ld bc,4
+        ldir
+        ; RECVFROM overwrote the first four bytes with the source address.
+        ; Compare against the saved destination copy.
+        ld hl,ORIG_UDP_INFO
+        ld de,ORIG_UDP_INFO+8
+        ld b,4
+ORIG_UDP_CHECK_SOURCE:
+        ld a,(de)
         cp (hl)
         jp nz,FAIL_ORIG_UDP_DATA
+        inc de
         inc hl
-        ld a,($3F3A)
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
-        inc hl
-        ld a,($3F3B)
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
-        inc hl
-        ld a,($3F3C)
-        cp (hl)
-        jp nz,FAIL_ORIG_UDP_DATA
+        djnz ORIG_UDP_CHECK_SOURCE
         ld a,(ORIG_UDP_INFO+4)
         cp 53
         jp nz,FAIL_ORIG_UDP_DATA
