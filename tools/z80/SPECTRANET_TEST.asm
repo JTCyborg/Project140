@@ -3260,9 +3260,9 @@ TNFS_FILE_DATA_OK:
         ld a,(TNFS_FILE_HANDLE)
         ld c,2                      ; SEEK_END
         ld de,0
-        ld hl,0
-        ld hl,$3ECF                 ; original TNFS LSEEK vector
-        call $3FFA                  ; HLCALL
+        ld hl,0                     ; 32-bit offset = 0
+        ld ix,$3ECF                 ; original TNFS LSEEK vector
+        call $3FFD                  ; IXCALL (HL is part of the argument)
         jp c,TNFS_FILE_EOF_SEEK_FAIL
 
         ld a,(TNFS_FILE_HANDLE)
