@@ -234,11 +234,12 @@ IPRAW_OPEN_WAIT:
         jr z,IPRAW_OPEN_CHECK
         call WAIT_TICK
         djnz IPRAW_OPEN_WAIT
-        jp FAIL_IPRAW_OPEN
+        jp IPRAW_OPEN_DIAG
 IPRAW_OPEN_CHECK:
         ld a,($1403)
         cp $32
         jp z,IPRAW_OPEN_OK
+IPRAW_OPEN_DIAG:
         ; Capture the socket registers before reporting the failure.
         ld hl,MSG_IPRAW_DIAG
         call EFPRINT
