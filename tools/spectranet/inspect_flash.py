@@ -73,10 +73,10 @@ def inspect(path: Path) -> int:
     else:
         print("[RESULT] No executable ROM modules found in pages 02-1E.")
 
-    config_start = CONFIG_PAGE * PAGE_SIZE
+    config_start = CONFIG_PAGE * PAGE_SIZE + 0xF00  # CONF_RAM is 1F00h
     config = image[config_start:config_start + PAGE_SIZE]
     flags = config[0x12]
-    print("[NETWORK CONFIG] page 1F")
+    print("[NETWORK CONFIG] page 1F, offset F00-FFF")
     print(f"  gateway : {ip_text(config[0x00:0x04])}")
     print(f"  subnet  : {ip_text(config[0x04:0x08])}")
     print(f"  MAC     : {':'.join(f'{v:02X}' for v in config[0x08:0x0E])}")
