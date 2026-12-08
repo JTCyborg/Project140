@@ -1578,6 +1578,36 @@ WAIT_MIXED_PONG:
         djnz WAIT_MIXED_PONG
         jp FAIL_MIXED_SEND
 MIXED_PONG_READY:
+        ld bc,400
+WAIT_MIXED_TCP_RX:
+        ld a,($1426)
+        or a
+        jr nz,MIXED_TCP_RX_READY
+        ld a,($1427)
+        cp 4
+        jr nc,MIXED_TCP_RX_READY
+        call WAIT_TICK
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_MIXED_TCP_RX
+        jp FAIL_MIXED_ACCEPT
+MIXED_TCP_RX_READY:
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        cp 'P'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2001)
+        cp 'I'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2002)
+        cp 'N'
+        jp nz,FAIL_MIXED_DATA
+        ld a,($2003)
+        cp 'G'
+        jp nz,FAIL_MIXED_DATA
         ld hl,MSG_MIXED_OK
         call EFPRINT
 
