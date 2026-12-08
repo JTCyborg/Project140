@@ -39,7 +39,7 @@ def parse_fs_config(data: bytes) -> tuple[str | None, int | None, str | None]:
     sections: dict[int, bytes] = {}
     pos = 2
     terminated = False
-    while pos + 2 <= total:
+    while pos + 2 <= len(data):
         section_id = int.from_bytes(data[pos:pos + 2], "little")
         if section_id == 0xFFFF:
             terminated = True
