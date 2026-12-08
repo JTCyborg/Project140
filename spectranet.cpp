@@ -1736,7 +1736,12 @@ void spectranet_init(const char* ini_path)
         spectranet_debug_printf("Spectranet: W5100 network card disconnected by configuration\n");
 
     if (g_network_enabled && g_winsock_started)
+    {
+        // Refresh adapter data after Winsock is ready, then seed only a
+        // completely erased network config block in the volatile Flash view.
+        update_host_gateway();
         initialize_default_flash_network_config();
+    }
 }
 
 void spectranet_reset()
