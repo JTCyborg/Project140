@@ -795,6 +795,18 @@ WAIT_TCP_REPLY:
         jp FAIL_TCP_TIMEOUT
 
 TCP_REPLY_READY:
+        ; Receiving data must latch Sn_IR.RECV (bit 2); W1C clears it.
+        ld a,($1402)
+        and $04
+        jp z,FAIL_TCP_RECV_IRQ
+        ld a,$04
+        ld ($1402),a
+        ld a,($1402)
+        and $04
+        jp nz,FAIL_TCP_RECV_IRQ
+        ld hl,MSG_TCP_RECV_IRQ
+        call EFPRINT
+
         ld a,$46
         ld bc,$013B
         out (c),a
@@ -828,6 +840,18 @@ WAIT_TCP_FIN:
         jp FAIL_TCP_PARTIAL
 
 TCP_FIN_READY:
+        ; A peer FIN must latch Sn_IR.DISCON (bit 1), independently of RECV.
+        ld a,($1402)
+        and $02
+        jp z,FAIL_TCP_DISCON_IRQ
+        ld a,$02
+        ld ($1402),a
+        ld a,($1402)
+        and $02
+        jp nz,FAIL_TCP_DISCON_IRQ
+        ld hl,MSG_TCP_DISCON_IRQ
+        call EFPRINT
+
         ; Commit only the five-byte HTTP prefix. RX_RSR must decrease by 5,
         ; while the unread response remains available in the RX ring.
         ld a,($1426)
@@ -1834,6 +1858,12 @@ FAIL_TCP_CONNECT:
 FAIL_TCP_CONNECT_IRQ:
         ld hl,ERR_TCP_CONNECT_IRQ
         jp REPORT_FAIL
+FAIL_TCP_RECV_IRQ:
+        ld hl,ERR_TCP_RECV_IRQ
+        jp REPORT_FAIL
+FAIL_TCP_DISCON_IRQ:
+        ld hl,ERR_TCP_DISCON_IRQ
+        jp REPORT_FAIL
 FAIL_TCP_SEND:
         ld hl,ERR_TCP_SEND
         jp REPORT_FAIL
@@ -1999,6 +2029,10 @@ MSG_TCP_CONNECT:
         db "W5100 EXTERNAL TCP CONNECT TO EXAMPLE.COM: OK",13,10,0
 MSG_TCP_CONNECT_IRQ:
         db "W5100 TCP CONNECT / CON INTERRUPT: OK",13,10,0
+MSG_TCP_RECV_IRQ:
+        db "W5100 TCP RECEIVE / RECV INTERRUPT W1C: OK",13,10,0
+MSG_TCP_DISCON_IRQ:
+        db "W5100 TCP PEER FIN / DISCON INTERRUPT W1C: OK",13,10,0
 MSG_TCP_SEND:
         db "W5100 TCP TX RING WRAP / HTTP POST: OK",13,10,0
 MSG_TCP_RECV:
@@ -2082,6 +2116,10 @@ ERR_TCP_CONNECT:
         db "FAIL: EXTERNAL TCP CONNECT TO EXAMPLE.COM",13,10,0
 ERR_TCP_CONNECT_IRQ:
         db "FAIL: TCP CONNECT / CON INTERRUPT",13,10,0
+ERR_TCP_RECV_IRQ:
+        db "FAIL: TCP RECEIVE / RECV INTERRUPT W1C",13,10,0
+ERR_TCP_DISCON_IRQ:
+        db "FAIL: TCP PEER FIN / DISCON INTERRUPT W1C",13,10,0
 ERR_TCP_SEND:
         db "FAIL: EXTERNAL TCP HTTP REQUEST SEND",13,10,0
 ERR_TCP_TIMEOUT:
