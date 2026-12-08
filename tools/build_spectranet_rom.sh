@@ -30,7 +30,10 @@ echo "[2/3] Building original Spectranet firmware and modules..."
 # around aggressive parallel builds.
 make -C "$SOURCE_DIR"
 
-echo "[3/3] Packing the firmware, required modules and TNFS autoboot config..."
+echo "[3/4] Building the Project140 ROM-resident HTTP viewer module..."
+make -C "$PROJECT_ROOT/tools/spectranet-http" clean all
+
+echo "[4/4] Packing the firmware, required modules and TNFS autoboot config..."
 python3 - "$SOURCE_DIR" "$OUTPUT_FILE" <<'PY'
 from pathlib import Path
 import sys
@@ -84,6 +87,7 @@ if (page3[2] | (page3[3] << 8)) == 0xFFFF:
 # CONFIG is needed by automount; BASEXT supplies BASIC commands and F_boot.
 place_module("modules/config/config.module", 0x4000, 0xFE, "CONFIG module (page 04)")
 place_module("modules/basext/basext.module", 0x5000, 0xFD, "BASEXT module (page 05)")
+place_module("tools/spectranet-http/httpview.module", 0x6000, 0xFC, "HTTP viewer module (page 06)")
 
 # Build the original configuration-module section used by %fsconfig:
 #   section 01FF, string item 00 = filesystem 0 URL,
@@ -119,7 +123,7 @@ if output.stat().st_size != flash_size:
 print("  TNFS autoboot            -> tnfs.millhill.org (filesystem 0, enabled)")
 print(f"Created: {output}")
 print(f"Size: {output.stat().st_size} bytes (128 KiB)")
-print("Flash pages 04/05 contain CONFIG and BASEXT; remaining unused pages are 0xFF.")
+print("Flash pages 04/05/06 contain CONFIG, BASEXT and HTTP viewer; remaining unused pages are 0xFF.")
 PY
 
 echo "Spectranet Flash image is ready: $OUTPUT_FILE"
