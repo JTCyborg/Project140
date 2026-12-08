@@ -83,7 +83,7 @@ def inspect(path: Path) -> int:
     print(f"  hostname: {config[0x13:0x23].split(bytes([0]), 1)[0]!r}")
     print(f"  DNS 1   : {ip_text(config[0x24:0x28])}")
     print(f"  DNS 2   : {ip_text(config[0x28:0x2C])}")
-    crc = config[0x0FFE:0x1000]
+    crc = config[0xFE:0x100]
     print(f"  config CRC bytes: {crc.hex(' ').upper()}")
 
     if flags == 0xFF:
