@@ -2239,7 +2239,53 @@ TNFS_COMPARE_NAME:
         or a
         jr nz,TNFS_COMPARE_NAME
 
-        ; Found the sample file. Close the directory before unmounting.
+        ; Open SAMPLE.TXT through the original TNFS VFS and read its first
+        ; 25 bytes. This exercises OPEN, READ and CLOSE, not just directory listing.
+        xor a                       ; mount point 0
+        ld de,$0001                 ; O_RDONLY
+        ld bc,0                     ; mode (unused for read-only)
+        ld hl,TNFS_FILE_PATH
+        ld ix,$3EB1                 ; public OPEN vector
+        call $3FFD
+        jp c,FAIL_TNFS_OPEN
+        ld (TNFS_FILE_HANDLE),a
+
+        ld a,(TNFS_FILE_HANDLE)
+        ld de,TNFS_FILE_BUFFER
+        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
+        ld ix,$3EC9                 ; public READ vector
+        call $3FFD
+        jp c,FAIL_TNFS_READ
+        ld a,b
+        or a
+        jp nz,FAIL_TNFS_READ
+        ld a,c
+        cp TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
+        jp nz,FAIL_TNFS_READ
+
+        ld hl,TNFS_FILE_BUFFER
+        ld de,TNFS_EXPECTED_CONTENT
+        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
+TNFS_COMPARE_CONTENT:
+        ld a,(de)
+        cp (hl)
+        jp nz,FAIL_TNFS_CONTENT
+        inc de
+        inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,TNFS_COMPARE_CONTENT
+
+        ld a,(TNFS_FILE_HANDLE)
+        ld hl,$3ED2                 ; public VCLOSE vector
+        call $3FFA
+        jp c,FAIL_TNFS_CLOSE
+
+        ld hl,MSG_TNFS_FILE
+        call EFPRINT
+
+        ; Close the directory before unmounting.
         ld a,(TNFS_DIR_HANDLE)
         ld hl,$3EDB                 ; public CLOSEDIR vector
         call $3FFA
@@ -2273,6 +2319,18 @@ FAIL_TNFS_READDIR:
         jp REPORT_FAIL
 FAIL_TNFS_NOT_FOUND:
         ld hl,ERR_TNFS_NOT_FOUND
+        jp REPORT_FAIL
+FAIL_TNFS_OPEN:
+        ld hl,ERR_TNFS_OPEN
+        jp REPORT_FAIL
+FAIL_TNFS_READ:
+        ld hl,ERR_TNFS_READ
+        jp REPORT_FAIL
+FAIL_TNFS_CONTENT:
+        ld hl,ERR_TNFS_CONTENT
+        jp REPORT_FAIL
+FAIL_TNFS_CLOSE:
+        ld hl,ERR_TNFS_CLOSE
         jp REPORT_FAIL
 FAIL_TNFS_CLOSEDIR:
         ld hl,ERR_TNFS_CLOSEDIR
@@ -2634,6 +2692,8 @@ MSG_TNFS_OPENDIR:
         db "TNFS ORIGINAL ROM OPENDIR: OK",13,10,0
 MSG_TNFS_PASS:
         db "TNFS READDIR FOUND SAMPLE.TXT / UMOUNT: PASS",13,10,0
+MSG_TNFS_FILE:
+        db "TNFS ORIGINAL ROM OPEN / READ / CLOSE CONTENT: OK",13,10,0
 
 ERR_TNFS_MOUNT:
         db "FAIL: TNFS ORIGINAL ROM MOUNT (CHECK HOST IP / UDP 16384)",13,10,0
@@ -2645,6 +2705,14 @@ ERR_TNFS_NOT_FOUND:
         db "FAIL: TNFS SAMPLE.TXT NOT FOUND IN ROOT",13,10,0
 ERR_TNFS_CLOSEDIR:
         db "FAIL: TNFS CLOSEDIR",13,10,0
+ERR_TNFS_OPEN:
+        db "FAIL: TNFS OPEN SAMPLE.TXT",13,10,0
+ERR_TNFS_READ:
+        db "FAIL: TNFS READ SAMPLE.TXT",13,10,0
+ERR_TNFS_CONTENT:
+        db "FAIL: TNFS SAMPLE.TXT CONTENT MISMATCH",13,10,0
+ERR_TNFS_CLOSE:
+        db "FAIL: TNFS CLOSE SAMPLE.TXT",13,10,0
 ERR_TNFS_UMOUNT:
         db "FAIL: TNFS UMOUNT",13,10,0
 
@@ -3879,12 +3947,21 @@ TNFS_PASS:
         db 0
 TNFS_ROOT_PATH:
         db "/",0
+TNFS_FILE_PATH:
+        db "/SAMPLE.TXT",0
 TNFS_EXPECTED_NAME:
         db "SAMPLE.TXT",0
+TNFS_EXPECTED_CONTENT:
+        db "PROJECT140 TNFS TEST FILE"
+TNFS_EXPECTED_CONTENT_END:
 TNFS_DIR_HANDLE:
+        ds 1
+TNFS_FILE_HANDLE:
         ds 1
 TNFS_DIR_BUFFER:
         ds 128
+TNFS_FILE_BUFFER:
+        ds 32
 
 ORIG_EXHAUST_FDS:
         ds 4
