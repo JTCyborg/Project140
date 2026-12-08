@@ -862,7 +862,7 @@ void z80loop()
       {
          const unsigned char int_vector = cpu.IntVec();
          if (spectranet_int) {
-            printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\\n", int_vector);
+            printf("Spectranet: Z80 accepted W5100 /INT vector=%02X\n", int_vector);
             fflush(stdout);
          }
          handle_int(&cpu, int_vector);
