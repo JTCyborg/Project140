@@ -210,6 +210,16 @@ ORIG_DNS_CHECK_ADDRESS:
         ld hl,SCREEN_ORIG_UDP_OK
         call SCREENPRINT
 
+        ; SCREENPRINT uses the original ROM API and returns with PAGEIN off.
+        ; Re-enable the Spectranet overlay and select W5100 register page 40h
+        ; before any direct access to the socket registers at 1400h-17FFh.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+
         ; W5100 IPRAW mode with ICMP protocol.
         ld a,($1001)
         ld ($140C),a            ; Sn_DIPR = gateway
