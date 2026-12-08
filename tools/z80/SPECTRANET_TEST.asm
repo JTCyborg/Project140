@@ -3028,9 +3028,11 @@ TNFS_SERVER_LOOP:
         ex de,hl
         ld (TNFS_MOUNT_ARGS+2),hl
 
+        push hl                     ; preserve the current server IP pointer
         ld hl,MSG_TNFS_SERVER_PREFIX
         call EFPRINT
-        call EFPRINT               ; HL still points at the server IP string
+        pop hl
+        call EFPRINT               ; print the selected server IP
         ld hl,MSG_TNFS_CRLF
         call EFPRINT
 
