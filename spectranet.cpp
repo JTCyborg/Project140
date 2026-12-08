@@ -141,6 +141,7 @@ namespace
     static bool g_exec_status_clear_pending = false;
     static bool g_pagein_pending = false;
     static bool g_pageout_pending = false;
+    static bool g_tnfs_init_logged = false;
 
     enum flash_chip_type
     {
@@ -1667,6 +1668,7 @@ void spectranet_init(const char* ini_path)
     g_exec_status_clear_pending = false;
     g_pagein_pending = false;
     g_pageout_pending = false;
+    g_tnfs_init_logged = false;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
@@ -1755,6 +1757,7 @@ void spectranet_reset()
     g_exec_status_clear_pending = false;
     g_pagein_pending = false;
     g_pageout_pending = false;
+    g_tnfs_init_logged = false;
     flash_reset_command();
     w5100_reset();
 }
@@ -1765,6 +1768,17 @@ bool spectranet_m1_trap(unsigned address)
         return false;
 
     address &= 0xFFFF;
+
+    // R1002.1 F_initroms dispatches the TNFS module through page 03's
+    // 2053h initialization vector. Log the actual guest instruction fetch,
+    // rather than inferring initialization from the Flash image alone.
+    if (!g_tnfs_init_logged && (g_control & 0x01) &&
+        g_page_b == 0x03 && address == 0x2053)
+    {
+        g_tnfs_init_logged = true;
+        spectranet_debug_printf(
+            "Spectranet: TNFS module init vector entered (Flash page 03, PC=2053)\n");
+    }
 
     // EXECTRAP is a one-M1 status indication for the fixed page-out vector.
     if (g_exec_status_clear_pending)
