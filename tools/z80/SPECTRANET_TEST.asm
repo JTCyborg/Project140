@@ -761,6 +761,76 @@ TCP_REPLY_READY:
         ld hl,MSG_TCP_RECV
         call EFPRINT
 
+        ; Wait for the peer FIN so the complete HTTP response is buffered
+        ; before taking the RX_RSR snapshot for deterministic accounting.
+        ld b,100
+WAIT_TCP_FIN:
+        ld a,($1403)
+        cp $1C                  ; CLOSE_WAIT: peer sent FIN
+        jr z,TCP_FIN_READY
+        call WAIT_TICK
+        djnz WAIT_TCP_FIN
+        jp FAIL_TCP_PARTIAL
+
+TCP_FIN_READY:
+        ; Commit only the five-byte HTTP prefix. RX_RSR must decrease by 5,
+        ; while the unread response remains available in the RX ring.
+        ld a,($1426)
+        ld (RX_TOTAL_HI),a
+        ld a,($1427)
+        ld (RX_TOTAL_LO),a
+        ld a,(RX_TOTAL_HI)
+        or a
+        jr nz,TCP_RX_SIZE_OK
+        ld a,(RX_TOTAL_LO)
+        cp 5
+        jp c,FAIL_TCP_PARTIAL
+TCP_RX_SIZE_OK:
+        xor a
+        ld ($1428),a
+        ld a,5
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; RECV first five bytes
+        ld a,($1426)
+        ld b,a
+        ld a,(RX_TOTAL_LO)
+        sub 5
+        ld e,a
+        ld a,(RX_TOTAL_HI)
+        sbc a,0
+        ld d,a
+        ld a,b
+        cp d
+        jp nz,FAIL_TCP_PARTIAL
+        ld a,($1427)
+        cp e
+        jp nz,FAIL_TCP_PARTIAL
+        ld a,($1402)
+        and $04                 ; RECV remains asserted while data remains
+        jp z,FAIL_TCP_PARTIAL
+
+        ; Commit the remainder and verify the receive ring becomes empty.
+        ld a,(RX_TOTAL_HI)
+        ld ($1428),a
+        ld a,(RX_TOTAL_LO)
+        ld ($1429),a
+        ld a,$40
+        ld ($1401),a            ; RECV remaining response bytes
+        ld a,($1426)
+        or a
+        jp nz,FAIL_TCP_PARTIAL
+        ld a,($1427)
+        or a
+        jp nz,FAIL_TCP_PARTIAL
+        ld a,$04
+        ld ($1402),a            ; Clear W5100 RECV interrupt (W1C)
+        ld a,($1402)
+        and $04
+        jp nz,FAIL_TCP_PARTIAL
+        ld hl,MSG_TCP_PARTIAL
+        call EFPRINT
+
         ld a,$10
         ld ($1401),a            ; CLOSE TCP socket
         ld a,($1403)
@@ -1675,6 +1745,9 @@ FAIL_TCP_TIMEOUT:
 FAIL_TCP_DATA:
         ld hl,ERR_TCP_DATA
         jp REPORT_FAIL
+FAIL_TCP_PARTIAL:
+        ld hl,ERR_TCP_PARTIAL
+        jp REPORT_FAIL
 FAIL_TCP_CLOSE:
         ld hl,ERR_TCP_CLOSE
         jp REPORT_FAIL
@@ -1821,6 +1894,8 @@ MSG_TCP_SEND:
         db "W5100 EXTERNAL TCP HTTP REQUEST SEND: OK",13,10,0
 MSG_TCP_RECV:
         db "W5100 EXTERNAL TCP HTTP RESPONSE: OK",13,10,0
+MSG_TCP_PARTIAL:
+        db "W5100 TCP PARTIAL RECV / RX BUFFER EMPTY: OK",13,10,0
 MSG_TCP_CLOSE:
         db "W5100 TCP SOCKET CLOSE / CLOSED: OK",13,10,0
 MSG_MULTI_CONNECT:
@@ -1898,6 +1973,8 @@ ERR_TCP_TIMEOUT:
         db "FAIL: EXTERNAL TCP HTTP RESPONSE TIMEOUT",13,10,0
 ERR_TCP_DATA:
         db "FAIL: EXTERNAL TCP HTTP RESPONSE DATA",13,10,0
+ERR_TCP_PARTIAL:
+        db "FAIL: TCP PARTIAL RECV / RX_RSR ACCOUNTING",13,10,0
 ERR_TCP_CLOSE:
         db "FAIL: W5100 TCP SOCKET CLOSE / CLOSED",13,10,0
 ERR_MULTI_OPEN:
