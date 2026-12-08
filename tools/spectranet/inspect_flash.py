@@ -68,7 +68,7 @@ def parse_fs_config(data: bytes) -> tuple[str | None, int | None, str | None]:
         item_id = section[pos]
         pos += 1
         if (item_id & 0x80) == 0:  # null-terminated string
-            end = section.find(b"\\0", pos)
+            end = section.find(bytes([0]), pos)
             if end < 0:
                 return None, None, "unterminated string item"
             value = section[pos:end].decode("ascii", errors="replace")
