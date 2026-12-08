@@ -697,6 +697,15 @@ TCP_CONNECTED:
         ld hl,MSG_TCP_CONNECT
         call EFPRINT
 
+        ; A successful TCP connect must latch Sn_IR.CON (bit 0).
+        ld a,($1402)
+        and $01
+        jp z,FAIL_TCP_CONNECT_IRQ
+        ld a,$01
+        ld ($1402),a            ; W1C CON before testing later causes
+        ld hl,MSG_TCP_CONNECT_IRQ
+        call EFPRINT
+
         ; Send one HTTP POST in two TCP SEND operations. The first 2032
         ; bytes advance the hardware TX_RD from 0000h to 07F0h. The final
         ; 56 bytes then cross the 2 KiB ring boundary (27F0h -> 2000h).
@@ -1822,6 +1831,9 @@ FAIL_TCP_OPEN:
 FAIL_TCP_CONNECT:
         ld hl,ERR_TCP_CONNECT
         jp REPORT_FAIL
+FAIL_TCP_CONNECT_IRQ:
+        ld hl,ERR_TCP_CONNECT_IRQ
+        jp REPORT_FAIL
 FAIL_TCP_SEND:
         ld hl,ERR_TCP_SEND
         jp REPORT_FAIL
@@ -1985,6 +1997,8 @@ MSG_UDP_MULTI_CLOSE:
         db "W5100 TWO UDP SOCKETS: CLOSED",13,10,0
 MSG_TCP_CONNECT:
         db "W5100 EXTERNAL TCP CONNECT TO EXAMPLE.COM: OK",13,10,0
+MSG_TCP_CONNECT_IRQ:
+        db "W5100 TCP CONNECT / CON INTERRUPT: OK",13,10,0
 MSG_TCP_SEND:
         db "W5100 TCP TX RING WRAP / HTTP POST: OK",13,10,0
 MSG_TCP_RECV:
@@ -2066,6 +2080,8 @@ ERR_TCP_OPEN:
         db "FAIL: W5100 TCP SOCKET OPEN",13,10,0
 ERR_TCP_CONNECT:
         db "FAIL: EXTERNAL TCP CONNECT TO EXAMPLE.COM",13,10,0
+ERR_TCP_CONNECT_IRQ:
+        db "FAIL: TCP CONNECT / CON INTERRUPT",13,10,0
 ERR_TCP_SEND:
         db "FAIL: EXTERNAL TCP HTTP REQUEST SEND",13,10,0
 ERR_TCP_TIMEOUT:
