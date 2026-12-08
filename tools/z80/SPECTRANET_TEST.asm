@@ -9,8 +9,9 @@
 ;   4. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
 ;   5. Two simultaneous UDP DNS queries with independent transaction IDs/RX buffers.
 ;   6. External TCP connect, HTTP request, and response from example.com.
-;   7. Four simultaneous TCP connections with independent TX/RX buffers.
-;   8. Passive TCP LISTEN/ACCEPT and a host-side PING/PONG exchange.
+ ;   7. Four simultaneous TCP connections with independent TX/RX buffers.
+;   8. Mixed TCP/UDP/ICMP traffic on three independent sockets.
+;   9. Refused TCP connect error reporting and repeated UDP socket recovery.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
@@ -1365,6 +1366,189 @@ MIXED_ICMP_READY:
         ld hl,MSG_MIXED_CLOSE
         call EFPRINT
 
+        ; Negative TCP connect: loopback port 1 must be refused without a
+        ; helper process. W5100 reports the failed connect as CLOSED/TIMEOUT.
+        ld a,$01
+        ld ($1400),a            ; S0 TCP
+        ld a,$C3
+        ld ($1404),a
+        ld a,$62
+        ld ($1405),a            ; local port C362h
+        ld a,$7F
+        ld ($140C),a
+        xor a
+        ld ($140D),a
+        ld ($140E),a
+        ld a,$01
+        ld ($140F),a            ; 127.0.0.1
+        xor a
+        ld ($1410),a
+        inc a
+        ld ($1411),a            ; destination port 1
+        ld a,$01
+        ld ($1401),a            ; OPEN
+        ld a,($1403)
+        cp $13
+        jp nz,FAIL_RECOVERY_OPEN
+        ld a,$04
+        ld ($1401),a            ; CONNECT
+        ld bc,400
+WAIT_REFUSED_CONNECT:
+        ld a,($1402)
+        and $08
+        jr nz,REFUSED_CONNECT_READY
+        ld a,($1403)
+        cp $17
+        jp z,FAIL_REFUSED_CONNECT
+        call WAIT_TICK
+        dec bc
+        ld a,b
+        or c
+        jr nz,WAIT_REFUSED_CONNECT
+        jp FAIL_REFUSED_CONNECT
+REFUSED_CONNECT_READY:
+        ld a,($1403)
+        or a
+        jp nz,FAIL_REFUSED_STATE
+        ld hl,MSG_REFUSED
+        call EFPRINT
+
+        ; CLOSE clears the error interrupt. Reopen the same hardware socket
+        ; as UDP and repeat DNS OPEN/SEND/RECEIVE/CLOSE three times.
+        ld a,$10
+        ld ($1401),a
+        ld a,($1402)
+        or a
+        jp nz,FAIL_RECOVERY_CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_RECOVERY_CLOSE
+
+        ld a,3
+        ld (RETRY_COUNT),a
+LIFECYCLE_REPEAT:
+        ld a,$02
+        ld ($1400),a            ; S0 UDP
+        ld a,$C3
+        ld ($1404),a
+        ld a,$63
+        ld ($1405),a            ; local port C363h
+        ld a,($1001)
+        ld ($140C),a
+        ld a,($1002)
+        ld ($140D),a
+        ld a,($1003)
+        ld ($140E),a
+        ld a,($1004)
+        ld ($140F),a
+        xor a
+        ld ($1410),a
+        ld a,53
+        ld ($1411),a
+        ld a,$01
+        ld ($1401),a            ; OPEN UDP
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_RECOVERY_OPEN
+        ld a,($1402)
+        or a
+        jp nz,FAIL_RECOVERY_OPEN
+
+        ; Reuse the known-good DNS query and TX buffer for each cycle.
+        ld a,$44
+        ld bc,$013B
+        out (c),a
+        ld hl,DNS_QUERY
+        ld de,$2000
+        ld bc,DNS_QUERY_END-DNS_QUERY
+        ldir
+        xor a
+        ld ($1424),a
+        ld a,DNS_QUERY_END-DNS_QUERY
+        ld ($1425),a
+        ld a,$20
+        ld ($1401),a            ; SEND
+        ld b,120
+WAIT_LIFECYCLE_SEND:
+        ld a,($1402)
+        and $10
+        jr nz,LIFECYCLE_SEND_READY
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_RECOVERY_SEND
+        call WAIT_TICK
+        djnz WAIT_LIFECYCLE_SEND
+        jp FAIL_RECOVERY_SEND
+LIFECYCLE_SEND_READY:
+        ld b,150
+WAIT_LIFECYCLE_RX:
+        ld a,($1426)
+        or a
+        jr nz,LIFECYCLE_RX_READY
+        ld a,($1427)
+        cp 20
+        jr nc,LIFECYCLE_RX_READY
+        call WAIT_TICK
+        djnz WAIT_LIFECYCLE_RX
+        jp FAIL_RECOVERY_RX
+LIFECYCLE_RX_READY:
+        ld a,$46
+        ld bc,$013B
+        out (c),a
+        ld a,($2000)
+        ld b,a
+        ld a,($1001)
+        cp b
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2001)
+        ld b,a
+        ld a,($1002)
+        cp b
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2002)
+        ld b,a
+        ld a,($1003)
+        cp b
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2003)
+        ld b,a
+        ld a,($1004)
+        cp b
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2004)
+        or a
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2005)
+        cp 53
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2008)
+        cp $14
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($2009)
+        cp $01
+        jp nz,FAIL_RECOVERY_DATA
+        ld a,($200A)
+        and $80
+        jp z,FAIL_RECOVERY_DATA
+        ld a,($200B)
+        and $0F
+        jp nz,FAIL_RECOVERY_DATA
+
+        ld a,$10
+        ld ($1401),a            ; CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_RECOVERY_CLOSE
+        ld a,($1402)
+        or a
+        jp nz,FAIL_RECOVERY_CLOSE
+        ld a,(RETRY_COUNT)
+        dec a
+        ld (RETRY_COUNT),a
+        jp nz,LIFECYCLE_REPEAT
+        ld hl,MSG_RECOVERY
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -1486,6 +1670,27 @@ FAIL_MIXED_ICMP:
 FAIL_MIXED_DATA:
         ld hl,ERR_MIXED_DATA
         jp REPORT_FAIL
+FAIL_REFUSED_CONNECT:
+        ld hl,ERR_REFUSED_CONNECT
+        jp REPORT_FAIL
+FAIL_REFUSED_STATE:
+        ld hl,ERR_REFUSED_STATE
+        jp REPORT_FAIL
+FAIL_RECOVERY_OPEN:
+        ld hl,ERR_RECOVERY_OPEN
+        jp REPORT_FAIL
+FAIL_RECOVERY_CLOSE:
+        ld hl,ERR_RECOVERY_CLOSE
+        jp REPORT_FAIL
+FAIL_RECOVERY_SEND:
+        ld hl,ERR_RECOVERY_SEND
+        jp REPORT_FAIL
+FAIL_RECOVERY_RX:
+        ld hl,ERR_RECOVERY_RX
+        jp REPORT_FAIL
+FAIL_RECOVERY_DATA:
+        ld hl,ERR_RECOVERY_DATA
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -1571,6 +1776,10 @@ MSG_MIXED_OK:
         db "W5100 MIXED TCP UDP ICMP: ALL ACTIVE",13,10,0
 MSG_MIXED_CLOSE:
         db "W5100 MIXED TCP UDP ICMP: CLOSED",13,10,0
+MSG_REFUSED:
+        db "W5100 TCP REFUSED CONNECT / TIMEOUT FLAG: OK",13,10,0
+MSG_RECOVERY:
+        db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -1652,6 +1861,20 @@ ERR_MIXED_ICMP:
         db "FAIL: MIXED PROTOCOL ICMP RESPONSE",13,10,0
 ERR_MIXED_DATA:
         db "FAIL: MIXED PROTOCOL RX DATA",13,10,0
+ERR_REFUSED_CONNECT:
+        db "FAIL: CLOSED TCP PORT DID NOT REPORT CONNECT ERROR",13,10,0
+ERR_REFUSED_STATE:
+        db "FAIL: REFUSED TCP SOCKET NOT CLOSED",13,10,0
+ERR_RECOVERY_OPEN:
+        db "FAIL: SOCKET DID NOT REOPEN CLEANLY",13,10,0
+ERR_RECOVERY_CLOSE:
+        db "FAIL: SOCKET CLOSE LEFT STALE STATE",13,10,0
+ERR_RECOVERY_SEND:
+        db "FAIL: REPEATED DNS SEND",13,10,0
+ERR_RECOVERY_RX:
+        db "FAIL: REPEATED DNS RECEIVE TIMEOUT",13,10,0
+ERR_RECOVERY_DATA:
+        db "FAIL: REPEATED DNS RESPONSE DATA",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
@@ -1666,6 +1889,8 @@ DNS_QUERY2_END:
 
 TCP_IP:
         ds 4
+RETRY_COUNT:
+        ds 1
 TCP_REQUEST:
         db "GET / HTTP/1.0",13,10
         db "Host: example.com",13,10
@@ -1683,9 +1908,6 @@ TCP_MULTI_REQUEST1:
         db "Host: example.com",13,10
         db "Connection: close",13,10,13,10
 TCP_MULTI_REQUEST1_END:
-
-LISTEN_PONG:
-        db "PONG"
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
