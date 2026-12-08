@@ -2200,144 +2200,6 @@ Z80_UDP_DATA_READY:
 ; -------------------------------------------------------------------------
 ; Original Spectranet TNFS module integration test.
 ; The test server exports tools/z80/tnfs-root on the host at 192.168.1.131.
-TNFS_TEST:
-        ld ix,TNFS_MOUNT_ARGS
-        xor a                       ; VFS mount point 0
-        ld hl,$3EA8                 ; public MOUNT vector
-        call $3FFA
-        jp c,FAIL_TNFS_MOUNT
-
-        ld hl,MSG_TNFS_MOUNT
-        call EFPRINT
-
-        xor a                       ; mount point 0
-        ld hl,TNFS_ROOT_PATH
-        ld ix,$3EAE                 ; public OPENDIR vector (HL is an argument)
-        call $3FFD
-        jp c,FAIL_TNFS_OPENDIR
-        ld (TNFS_DIR_HANDLE),a
-
-        ld hl,MSG_TNFS_OPENDIR
-        call EFPRINT
-
-TNFS_READDIR_LOOP:
-        ld a,(TNFS_DIR_HANDLE)
-        ld de,TNFS_DIR_BUFFER
-        ld ix,$3ED8                 ; public READDIR vector
-        call $3FFD
-        jp c,TNFS_READDIR_ERROR
-
-        ; Compare the returned zero-terminated name with SAMPLE.TXT.
-        ld hl,TNFS_DIR_BUFFER
-        ld de,TNFS_EXPECTED_NAME
-TNFS_COMPARE_NAME:
-        ld a,(de)
-        cp (hl)
-        jr nz,TNFS_NEXT_ENTRY
-        inc de
-        inc hl
-        or a
-        jr nz,TNFS_COMPARE_NAME
-
-        ; Open SAMPLE.TXT through the original TNFS VFS and read its first
-        ; 25 bytes. This exercises OPEN, READ and CLOSE, not just directory listing.
-        xor a                       ; mount point 0
-        ld de,$0001                 ; O_RDONLY
-        ld bc,0                     ; mode (unused for read-only)
-        ld hl,TNFS_FILE_PATH
-        ld ix,$3EB1                 ; public OPEN vector
-        call $3FFD
-        jp c,FAIL_TNFS_OPEN
-        ld (TNFS_FILE_HANDLE),a
-
-        ld a,(TNFS_FILE_HANDLE)
-        ld de,TNFS_FILE_BUFFER
-        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
-        ld ix,$3EC9                 ; public READ vector
-        call $3FFD
-        jp c,FAIL_TNFS_READ
-        ld a,b
-        or a
-        jp nz,FAIL_TNFS_READ
-        ld a,c
-        cp TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
-        jp nz,FAIL_TNFS_READ
-
-        ld hl,TNFS_FILE_BUFFER
-        ld de,TNFS_EXPECTED_CONTENT
-        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
-TNFS_COMPARE_CONTENT:
-        ld a,(de)
-        cp (hl)
-        jp nz,FAIL_TNFS_CONTENT
-        inc de
-        inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,TNFS_COMPARE_CONTENT
-
-        ld a,(TNFS_FILE_HANDLE)
-        ld hl,$3ED2                 ; public VCLOSE vector
-        call $3FFA
-        jp c,FAIL_TNFS_CLOSE
-
-        ld hl,MSG_TNFS_FILE
-        call EFPRINT
-
-        ; Close the directory before unmounting.
-        ld a,(TNFS_DIR_HANDLE)
-        ld hl,$3EDB                 ; public CLOSEDIR vector
-        call $3FFA
-        jp c,FAIL_TNFS_CLOSEDIR
-
-        xor a                       ; mount point 0
-        ld hl,$3EAB                 ; public UMOUNT vector
-        call $3FFA
-        jp c,FAIL_TNFS_UMOUNT
-
-        ld hl,MSG_TNFS_PASS
-        call EFPRINT
-        ret
-
-TNFS_NEXT_ENTRY:
-        jr TNFS_READDIR_LOOP
-
-TNFS_READDIR_ERROR:
-        cp $21                     ; TNFS EOF
-        jp z,FAIL_TNFS_NOT_FOUND
-        jp FAIL_TNFS_READDIR
-
-FAIL_TNFS_MOUNT:
-        ld hl,ERR_TNFS_MOUNT
-        jp REPORT_FAIL
-FAIL_TNFS_OPENDIR:
-        ld hl,ERR_TNFS_OPENDIR
-        jp REPORT_FAIL
-FAIL_TNFS_READDIR:
-        ld hl,ERR_TNFS_READDIR
-        jp REPORT_FAIL
-FAIL_TNFS_NOT_FOUND:
-        ld hl,ERR_TNFS_NOT_FOUND
-        jp REPORT_FAIL
-FAIL_TNFS_OPEN:
-        ld hl,ERR_TNFS_OPEN
-        jp REPORT_FAIL
-FAIL_TNFS_READ:
-        ld hl,ERR_TNFS_READ
-        jp REPORT_FAIL
-FAIL_TNFS_CONTENT:
-        ld hl,ERR_TNFS_CONTENT
-        jp REPORT_FAIL
-FAIL_TNFS_CLOSE:
-        ld hl,ERR_TNFS_CLOSE
-        jp REPORT_FAIL
-FAIL_TNFS_CLOSEDIR:
-        ld hl,ERR_TNFS_CLOSEDIR
-        jp REPORT_FAIL
-FAIL_TNFS_UMOUNT:
-        ld hl,ERR_TNFS_UMOUNT
-        jp REPORT_FAIL
 FAIL_ORIG_SOCKET_OPEN:
         ld hl,ERR_ORIG_SOCKET_OPEN
         jp REPORT_FAIL
@@ -2985,6 +2847,149 @@ FAIL_ORIG_UDP_SEGMENT:
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
+
+; -------------------------------------------------------------------------
+; TNFS integration code occupies the reserved $B000-$BFFF gap.
+; The main test ends at or below $B000; the original UDP API test starts at $C000.
+        ORG $B000
+TNFS_TEST:
+        ld ix,TNFS_MOUNT_ARGS
+        xor a                       ; VFS mount point 0
+        ld hl,$3EA8                 ; public MOUNT vector
+        call $3FFA
+        jp c,FAIL_TNFS_MOUNT
+
+        ld hl,MSG_TNFS_MOUNT
+        call EFPRINT
+
+        xor a                       ; mount point 0
+        ld hl,TNFS_ROOT_PATH
+        ld ix,$3EAE                 ; public OPENDIR vector (HL is an argument)
+        call $3FFD
+        jp c,FAIL_TNFS_OPENDIR
+        ld (TNFS_DIR_HANDLE),a
+
+        ld hl,MSG_TNFS_OPENDIR
+        call EFPRINT
+
+TNFS_READDIR_LOOP:
+        ld a,(TNFS_DIR_HANDLE)
+        ld de,TNFS_DIR_BUFFER
+        ld ix,$3ED8                 ; public READDIR vector
+        call $3FFD
+        jp c,TNFS_READDIR_ERROR
+
+        ; Compare the returned zero-terminated name with SAMPLE.TXT.
+        ld hl,TNFS_DIR_BUFFER
+        ld de,TNFS_EXPECTED_NAME
+TNFS_COMPARE_NAME:
+        ld a,(de)
+        cp (hl)
+        jr nz,TNFS_NEXT_ENTRY
+        inc de
+        inc hl
+        or a
+        jr nz,TNFS_COMPARE_NAME
+
+        ; Open SAMPLE.TXT through the original TNFS VFS and read its first
+        ; 25 bytes. This exercises OPEN, READ and CLOSE, not just directory listing.
+        xor a                       ; mount point 0
+        ld de,$0001                 ; O_RDONLY
+        ld bc,0                     ; mode (unused for read-only)
+        ld hl,TNFS_FILE_PATH
+        ld ix,$3EB1                 ; public OPEN vector
+        call $3FFD
+        jp c,FAIL_TNFS_OPEN
+        ld (TNFS_FILE_HANDLE),a
+
+        ld a,(TNFS_FILE_HANDLE)
+        ld de,TNFS_FILE_BUFFER
+        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
+        ld ix,$3EC9                 ; public READ vector
+        call $3FFD
+        jp c,FAIL_TNFS_READ
+        ld a,b
+        or a
+        jp nz,FAIL_TNFS_READ
+        ld a,c
+        cp TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
+        jp nz,FAIL_TNFS_READ
+
+        ld hl,TNFS_FILE_BUFFER
+        ld de,TNFS_EXPECTED_CONTENT
+        ld bc,TNFS_EXPECTED_CONTENT_END-TNFS_EXPECTED_CONTENT
+TNFS_COMPARE_CONTENT:
+        ld a,(de)
+        cp (hl)
+        jp nz,FAIL_TNFS_CONTENT
+        inc de
+        inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,TNFS_COMPARE_CONTENT
+
+        ld a,(TNFS_FILE_HANDLE)
+        ld hl,$3ED2                 ; public VCLOSE vector
+        call $3FFA
+        jp c,FAIL_TNFS_CLOSE
+
+        ld hl,MSG_TNFS_FILE
+        call EFPRINT
+
+        ; Close the directory before unmounting.
+        ld a,(TNFS_DIR_HANDLE)
+        ld hl,$3EDB                 ; public CLOSEDIR vector
+        call $3FFA
+        jp c,FAIL_TNFS_CLOSEDIR
+
+        xor a                       ; mount point 0
+        ld hl,$3EAB                 ; public UMOUNT vector
+        call $3FFA
+        jp c,FAIL_TNFS_UMOUNT
+
+        ld hl,MSG_TNFS_PASS
+        call EFPRINT
+        ret
+
+TNFS_NEXT_ENTRY:
+        jp TNFS_READDIR_LOOP
+
+TNFS_READDIR_ERROR:
+        cp $21                     ; TNFS EOF
+        jp z,FAIL_TNFS_NOT_FOUND
+        jp FAIL_TNFS_READDIR
+
+FAIL_TNFS_MOUNT:
+        ld hl,ERR_TNFS_MOUNT
+        jp REPORT_FAIL
+FAIL_TNFS_OPENDIR:
+        ld hl,ERR_TNFS_OPENDIR
+        jp REPORT_FAIL
+FAIL_TNFS_READDIR:
+        ld hl,ERR_TNFS_READDIR
+        jp REPORT_FAIL
+FAIL_TNFS_NOT_FOUND:
+        ld hl,ERR_TNFS_NOT_FOUND
+        jp REPORT_FAIL
+FAIL_TNFS_OPEN:
+        ld hl,ERR_TNFS_OPEN
+        jp REPORT_FAIL
+FAIL_TNFS_READ:
+        ld hl,ERR_TNFS_READ
+        jp REPORT_FAIL
+FAIL_TNFS_CONTENT:
+        ld hl,ERR_TNFS_CONTENT
+        jp REPORT_FAIL
+FAIL_TNFS_CLOSE:
+        ld hl,ERR_TNFS_CLOSE
+        jp REPORT_FAIL
+FAIL_TNFS_CLOSEDIR:
+        ld hl,ERR_TNFS_CLOSEDIR
+        jp REPORT_FAIL
+FAIL_TNFS_UMOUNT:
+        ld hl,ERR_TNFS_UMOUNT
+        jp REPORT_FAIL
 
 ; -------------------------------------------------------------------------
 ; Original R1002.1 UDP SENDTO/RECVFROM test. Loaded separately at C000h.
