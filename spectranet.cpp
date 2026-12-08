@@ -1187,7 +1187,7 @@ namespace
                         g_tnfs_trace_active = true;
                         g_tnfs_trace_count = 0;
                         spectranet_debug_printf(
-                            "Spectranet: TNFS response received; tracing next 256 M1 fetches\\n");
+                            "Spectranet: TNFS response received; tracing next 256 M1 fetches\n");
                         const unsigned dump_length = received < 64 ?
                             (unsigned)received : 64U;
                         char dump[64 * 3 + 1];
