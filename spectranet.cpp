@@ -1011,12 +1011,22 @@ namespace
         case SN_CR_RECV:
         {
             const unsigned short new_rd = read_be16(sn + SN_RX_RD0);
-            const unsigned short consumed = (unsigned short)(new_rd - state.rx_committed);
-            const unsigned short actual = consumed > state.rx_size ?
-                state.rx_size : consumed;
-            state.rx_size = (unsigned short)(state.rx_size - actual);
+            const unsigned short old_committed = state.rx_committed;
+            const unsigned short old_size = state.rx_size;
+            const unsigned short consumed = (unsigned short)(new_rd - old_committed);
+            const unsigned short actual = consumed > old_size ?
+                old_size : consumed;
+            state.rx_size = (unsigned short)(old_size - actual);
             state.rx_committed = new_rd;
             update_rx_size(socket);
+            if (sn[SN_SR] == SN_SR_UDP)
+            {
+                spectranet_debug_printf(
+                    "Spectranet: W5100 S%u UDP RECV old_rd=%04X new_rd=%04X "
+                    "delta=%u consumed=%u old_size=%u remaining=%u\n",
+                    socket, old_committed, new_rd, consumed, actual,
+                    old_size, state.rx_size);
+            }
             // W5100 reasserts RECV when unread data remains after RECV.
             if (state.rx_size)
                 set_socket_interrupt(socket, SN_IR_RECV);
@@ -1174,6 +1184,22 @@ namespace
                             (unsigned)(tnfs[0] | (tnfs[1] << 8)),
                             tnfs[2], tnfs[3], received >= 5 ? tnfs[4] : 0,
                             received);
+                        const unsigned dump_length = received < 64 ?
+                            (unsigned)received : 64U;
+                        char dump[64 * 3 + 1];
+                        unsigned dump_pos = 0;
+                        for (unsigned i = 0; i < dump_length; ++i)
+                        {
+                            dump[dump_pos++] = "0123456789ABCDEF"[tnfs[i] >> 4];
+                            dump[dump_pos++] = "0123456789ABCDEF"[tnfs[i] & 0x0F];
+                            if (i + 1 < dump_length)
+                                dump[dump_pos++] = ' ';
+                        }
+                        dump[dump_pos] = 0;
+                        spectranet_debug_printf(
+                            "Spectranet: TNFS RX DATA (%u/%d): %s%s\n",
+                            dump_length, received, dump,
+                            dump_length < (unsigned)received ? " ..." : "");
                     }
                     unsigned char header[8];
                     memcpy(header, &from.sin_addr.s_addr, 4);
@@ -1186,6 +1212,14 @@ namespace
                     state.rx_write = (unsigned short)(state.rx_write + received);
                     state.rx_size = (unsigned short)(state.rx_size + received + 8);
                     update_rx_size(socket);
+                    if (ntohs(from.sin_port) == 16384)
+                    {
+                        spectranet_debug_printf(
+                            "Spectranet: W5100 S%u UDP RX queued pseudoheader=8 "
+                            "payload=%d rx_write=%04X rx_size=%u RX_RSR=%u\n",
+                            socket, received, state.rx_write, state.rx_size,
+                            read_be16(sn + SN_RX_RSR0));
+                    }
                     set_socket_interrupt(socket, SN_IR_RECV);
                 }
                 else if (received == SOCKET_ERROR)
