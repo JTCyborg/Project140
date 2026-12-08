@@ -1525,11 +1525,27 @@ REFUSED_CONNECT_READY:
         ld a,($1403)
         or a
         jp nz,FAIL_REFUSED_STATE
+
+        ; A socket TIMEOUT must assert its bit in the common IR summary.
+        ; Clearing Sn_IR is write-one-to-clear and must deassert that summary.
+        ld a,($1015)            ; common IR, socket 0 summary = bit 0
+        and $01
+        jp z,FAIL_IRQ_SUMMARY
+        ld a,$08
+        ld ($1402),a            ; W1C Sn_IR.TIMEOUT
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_IRQ_SUMMARY
+        ld a,($1015)
+        and $01
+        jp nz,FAIL_IRQ_SUMMARY
+        ld hl,MSG_IRQ_SUMMARY
+        call EFPRINT
         ld hl,MSG_REFUSED
         call EFPRINT
 
-        ; CLOSE clears the error interrupt. Reopen the same hardware socket
-        ; as UDP and repeat DNS OPEN/SEND/RECEIVE/CLOSE three times.
+        ; CLOSE and reopen the same hardware socket as UDP, then repeat
+        ; DNS OPEN/SEND/RECEIVE/CLOSE three times.
         ld a,$10
         ld ($1401),a
         ld a,($1402)
@@ -1850,6 +1866,9 @@ FAIL_MIXED_DATA:
 FAIL_REFUSED_CONNECT:
         ld hl,ERR_REFUSED_CONNECT
         jp REPORT_FAIL
+FAIL_IRQ_SUMMARY:
+        ld hl,ERR_IRQ_SUMMARY
+        jp REPORT_FAIL
 FAIL_REFUSED_STATE:
         ld hl,ERR_REFUSED_STATE
         jp REPORT_FAIL
@@ -1960,6 +1979,8 @@ MSG_MIXED_CLOSE:
         db "W5100 MIXED TCP UDP ICMP: CLOSED",13,10,0
 MSG_REFUSED:
         db "W5100 TCP REFUSED CONNECT / TIMEOUT FLAG: OK",13,10,0
+MSG_IRQ_SUMMARY:
+        db "W5100 GLOBAL SOCKET IRQ SUMMARY / W1C: OK",13,10,0
 MSG_RECOVERY:
         db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
 MSG_PARTIAL_RX:
@@ -2051,6 +2072,8 @@ ERR_MIXED_DATA:
         db "FAIL: MIXED PROTOCOL RX DATA",13,10,0
 ERR_REFUSED_CONNECT:
         db "FAIL: CLOSED TCP PORT DID NOT REPORT CONNECT ERROR",13,10,0
+ERR_IRQ_SUMMARY:
+        db "FAIL: W5100 GLOBAL SOCKET IRQ SUMMARY / W1C",13,10,0
 ERR_REFUSED_STATE:
         db "FAIL: REFUSED TCP SOCKET NOT CLOSED",13,10,0
 ERR_RECOVERY_OPEN:
