@@ -3299,6 +3299,21 @@ ORIG_ACCEPT_COMPARE:
         ld hl,MSG_ORIG_ACCEPT_CLOSE
         call EFPRINT
 
+        ; All original API descriptors should now be free. SOCKET must
+        ; recycle the first descriptor (14h), and CLOSE must release it.
+        ld c,1
+        ld hl,$3E00             ; SOCKET
+        call $3FFA
+        jp c,FAIL_ORIG_FD_REUSE
+        cp $14
+        jp nz,FAIL_ORIG_FD_REUSE
+        ld a,$14
+        ld hl,$3E03             ; CLOSE recycled descriptor
+        call $3FFA
+        jp c,FAIL_ORIG_FD_REUSE
+        ld hl,MSG_ORIG_FD_REUSE
+        call EFPRINT
+
         ; The next direct-register IPRAW test also starts with PAGEIN on
         ; and page A selecting the W5100 register bank.
         ld a,$01
@@ -3466,6 +3481,9 @@ FAIL_ORIG_ACCEPT_DATA:
 FAIL_ORIG_ACCEPT_CLOSE:
         ld hl,ERR_ORIG_ACCEPT_CLOSE
         jp REPORT_FAIL
+FAIL_ORIG_FD_REUSE:
+        ld hl,ERR_ORIG_FD_REUSE
+        jp REPORT_FAIL
 
 MSG_ORIG_LISTEN:
         db "ORIGINAL ROM BIND / LISTEN: OK",13,10,0
@@ -3487,6 +3505,8 @@ MSG_ORIG_ACCEPT_DATA:
         db "ORIGINAL ROM TCP ACCEPTED DATA: OK",13,10,0
 MSG_ORIG_ACCEPT_CLOSE:
         db "ORIGINAL ROM TCP ACCEPT / CLIENT / LISTENER CLOSE: OK",13,10,0
+MSG_ORIG_FD_REUSE:
+        db "ORIGINAL ROM SOCKET DESCRIPTOR REUSE: OK",13,10,0
 
 ERR_ORIG_LISTEN_OPEN:
         db "FAIL: ORIGINAL ROM LISTEN SOCKET OPEN",13,10,0
@@ -3522,6 +3542,8 @@ ERR_ORIG_ACCEPT_DATA:
         db "FAIL: ORIGINAL ROM TCP ACCEPTED DATA MISMATCH",13,10,0
 ERR_ORIG_ACCEPT_CLOSE:
         db "FAIL: ORIGINAL ROM TCP ACCEPT / CLIENT / LISTENER CLOSE",13,10,0
+ERR_ORIG_FD_REUSE:
+        db "FAIL: ORIGINAL ROM SOCKET DESCRIPTOR REUSE",13,10,0
 
 ORIG_LOOPBACK_CLIENT_FD:
         ds 1
