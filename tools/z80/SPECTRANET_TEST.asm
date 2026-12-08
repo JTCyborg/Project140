@@ -2923,7 +2923,7 @@ TNFS_READDIR_LOOP:
 TNFS_COMPARE_NAME:
         ld a,(de)
         cp (hl)
-        jr nz,TNFS_NEXT_ENTRY
+        jp nz,TNFS_NEXT_ENTRY
         inc de
         inc hl
         or a
