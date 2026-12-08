@@ -1814,7 +1814,7 @@ PARTIAL_RX_SIZE_OK:
         ; vector-table bytes with B2h, making every IM2 lookup jump to B2B2h.
         ld hl,$B000
         ld de,$B001
-        ld bc,$0100
+        ld bc,$0101
         ld (hl),$B2
         ldir
         ld hl,IRQ_HANDLER_IMAGE
@@ -1833,7 +1833,7 @@ PARTIAL_RX_SIZE_OK:
         ld ($1402),a
         ld a,$01
         ld ($1016),a            ; common IMR: socket 0 only
-        ld a,$04
+        ld a,$01
         ld ($1400),a            ; S0 TCP
         ld a,$C3
         ld ($1404),a
@@ -1853,7 +1853,7 @@ PARTIAL_RX_SIZE_OK:
         ld a,$01
         ld ($1401),a            ; OPEN
         ld a,($1403)
-        cp $22
+        cp $13
         jp nz,FAIL_Z80_IRQ_OPEN
         ld a,$04
         ld ($1401),a            ; CONNECT
