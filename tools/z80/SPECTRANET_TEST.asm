@@ -2961,6 +2961,88 @@ ORIG_UDP_CHECK_SOURCE:
         ld hl,MSG_ORIG_UDP_CLOSE
         call EFPRINT
 
+        ; Exercise the original R1002.1 TCP socket API against example.com.
+        ; GETHOSTBYNAME above supplied the IPv4 address in ROM_DNS_RESULT.
+        ld c,1                  ; SOCK_STREAM
+        ld hl,$3E00             ; SOCKET
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_TCP_OPEN
+        cp $14
+        jp nz,FAIL_ORIG_TCP_OPEN
+        ld (ORIGINAL_SOCKET_FD),a
+
+        ; CONNECT takes A=fd, DE=IPv4 address, BC=network-order port.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld de,ROM_DNS_RESULT
+        ld bc,80
+        ld hl,$3E0F             ; CONNECT
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_TCP_CONNECT
+        or a
+        jp nz,FAIL_ORIG_TCP_CONNECT
+        ld hl,MSG_ORIG_TCP_CONNECT
+        call EFPRINT
+
+        ; SEND takes A=fd, DE=source buffer, BC=length.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld de,ORIG_TCP_REQUEST
+        ld bc,ORIG_TCP_REQUEST_END-ORIG_TCP_REQUEST
+        ld hl,$3E12             ; SEND
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_TCP_SEND
+        ld hl,ORIG_TCP_REQUEST_END-ORIG_TCP_REQUEST
+        or a
+        sbc hl,bc
+        jp nz,FAIL_ORIG_TCP_SEND
+        ld hl,MSG_ORIG_TCP_SEND
+        call EFPRINT
+
+        ; RECV blocks in the original ROM until data or disconnect.
+        ; The first HTTP response chunk must contain the "HTTP/" prefix.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld de,ORIG_TCP_RX
+        ld bc,128
+        ld hl,$3E15             ; RECV
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_TCP_RECV
+        ld a,b
+        or a
+        jr nz,ORIG_TCP_HAVE_FIVE
+        ld a,c
+        cp 5
+        jp c,FAIL_ORIG_TCP_DATA
+ORIG_TCP_HAVE_FIVE:
+        ld hl,ORIG_TCP_RX
+        ld a,(hl)
+        cp 'H'
+        jp nz,FAIL_ORIG_TCP_DATA
+        inc hl
+        ld a,(hl)
+        cp 'T'
+        jp nz,FAIL_ORIG_TCP_DATA
+        inc hl
+        ld a,(hl)
+        cp 'T'
+        jp nz,FAIL_ORIG_TCP_DATA
+        inc hl
+        ld a,(hl)
+        cp 'P'
+        jp nz,FAIL_ORIG_TCP_DATA
+        inc hl
+        ld a,(hl)
+        cp '/'
+        jp nz,FAIL_ORIG_TCP_DATA
+        ld hl,MSG_ORIG_TCP_RECV
+        call EFPRINT
+
+        ; Close the connected descriptor through the original ROM API.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E03             ; CLOSE
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_TCP_CLOSE
+        ld hl,MSG_ORIG_TCP_CLOSE
+        call EFPRINT
+
         ; The next direct-register IPRAW test also starts with PAGEIN on
         ; and page A selecting the W5100 register bank.
         ld a,$01
@@ -3010,6 +3092,54 @@ ERR_ORIG_UDP_DATA:
         db "FAIL: ORIGINAL ROM RECVFROM SOURCE / DNS DATA",13,10,0
 ERR_ORIG_UDP_CLOSE:
         db "FAIL: ORIGINAL ROM UDP SOCKET CLOSE",13,10,0
+FAIL_ORIG_TCP_OPEN:
+        ld hl,ERR_ORIG_TCP_OPEN
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_CONNECT:
+        ld hl,ERR_ORIG_TCP_CONNECT
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_SEND:
+        ld hl,ERR_ORIG_TCP_SEND
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_RECV:
+        ld hl,ERR_ORIG_TCP_RECV
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_DATA:
+        ld hl,ERR_ORIG_TCP_DATA
+        jp REPORT_FAIL
+FAIL_ORIG_TCP_CLOSE:
+        ld hl,ERR_ORIG_TCP_CLOSE
+        jp REPORT_FAIL
+
+MSG_ORIG_TCP_CONNECT:
+        db "ORIGINAL ROM TCP CONNECT: OK",13,10,0
+MSG_ORIG_TCP_SEND:
+        db "ORIGINAL ROM TCP SEND: OK",13,10,0
+MSG_ORIG_TCP_RECV:
+        db "ORIGINAL ROM TCP RECV HTTP: OK",13,10,0
+MSG_ORIG_TCP_CLOSE:
+        db "ORIGINAL ROM TCP SOCKET CLOSE: OK",13,10,0
+
+ERR_ORIG_TCP_OPEN:
+        db "FAIL: ORIGINAL ROM TCP SOCKET OPEN",13,10,0
+ERR_ORIG_TCP_CONNECT:
+        db "FAIL: ORIGINAL ROM TCP CONNECT",13,10,0
+ERR_ORIG_TCP_SEND:
+        db "FAIL: ORIGINAL ROM TCP SEND",13,10,0
+ERR_ORIG_TCP_RECV:
+        db "FAIL: ORIGINAL ROM TCP RECV",13,10,0
+ERR_ORIG_TCP_DATA:
+        db "FAIL: ORIGINAL ROM TCP HTTP RESPONSE DATA",13,10,0
+ERR_ORIG_TCP_CLOSE:
+        db "FAIL: ORIGINAL ROM TCP SOCKET CLOSE",13,10,0
+
+ORIG_TCP_REQUEST:
+        db "GET / HTTP/1.0",13,10
+        db "Host: example.com",13,10
+        db "Connection: close",13,10,13,10
+ORIG_TCP_REQUEST_END:
+ORIG_TCP_RX:
+        ds 128
 
 ORIG_UDP_INFO:
         ds 8
