@@ -4,12 +4,13 @@
 ;
 ; Checks:
 ;   1. Physical W5100 TX/RX buffer page mapping through page A and page B.
-;   2. W5100 VERSIONR (51h).
-;   3. Writable W5100 common interrupt-mask register.
-;   4. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
-;   5. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
+;   2. W5100 VERSIONR (51h) and common-register read/write.
+;   3. IPRAW/ICMP Echo Request to the active Windows Wi-Fi default gateway.
+;   4. UDP DNS A lookup for example.com through the active Wi-Fi gateway.
+;   5. Two simultaneous UDP DNS queries with independent transaction IDs/RX buffers.
 ;   6. External TCP connect, HTTP request, and response from example.com.
-;   7. Two simultaneous TCP connections on independent W5100 sockets.
+;   7. Four simultaneous TCP connections with independent TX/RX buffers.
+;   8. Passive TCP LISTEN/ACCEPT and a host-side PING/PONG exchange.
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetTest.TRD"
