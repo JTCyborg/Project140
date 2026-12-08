@@ -34,7 +34,6 @@ def inspect(path: Path) -> int:
         print("[ERROR] Flash image must be exactly 128 KiB.")
         return 2
 
-    signatures = []
     executable = []
     print("[MODULES] R1002.1 F_initroms scan: pages 02-1E")
     for page in range(MODULE_FIRST, MODULE_LAST_EXCLUSIVE):
@@ -45,7 +44,6 @@ def inspect(path: Path) -> int:
             init_vector = header[2] | (header[3] << 8)
             mount_vector = header[4] | (header[5] << 8)
             module_name = {0xFA: "TNFS", 0xFE: "CONFIG"}.get(rom_id, "unknown")
-            signatures.append((page, rom_id, init_vector, mount_vector))
             if (init_vector >> 8) != 0xFF:
                 executable.append((page, rom_id, init_vector))
                 init_state = "INIT WILL BE CALLED"
@@ -74,7 +72,7 @@ def inspect(path: Path) -> int:
         print("[RESULT] No executable ROM modules found in pages 02-1E.")
 
     config_start = CONFIG_PAGE * PAGE_SIZE + 0xF00  # CONF_RAM is 1F00h
-    config = image[config_start:config_start + PAGE_SIZE]
+    config = image[config_start:config_start + 0x100]
     flags = config[0x12]
     print("[NETWORK CONFIG] page 1F, offset F00-FFF")
     print(f"  gateway : {ip_text(config[0x00:0x04])}")
@@ -89,8 +87,8 @@ def inspect(path: Path) -> int:
     print(f"  config CRC bytes: {crc.hex(' ').upper()}")
 
     if flags == 0xFF:
-        print("[WARNING] Config page is erased: INIT_STATICIP is set, and the")
-        print("          static network fields are all FF. DHCP will NOT be requested.")
+        print("[WARNING] INIT_STATICIP is set in the erased config block.")
+        print("          The firmware will use the static fields above; DHCP is not requested.")
     elif flags & 1:
         print("[INFO] Firmware is configured for static addressing.")
     else:
