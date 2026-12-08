@@ -332,16 +332,6 @@ ORIG_UDP_REPLY_READY:
         ld bc,$003B
         out (c),a
 
-        ; IXCALL returns through the ROM PAGEOUT trap, which disables the
-        ; Spectranet overlay. Restore it and select W5100 register page 40h
-        ; before the direct-register IPRAW tests below.
-        ld a,$01
-        ld bc,$033B
-        out (c),a
-        ld a,$40
-        ld bc,$003B
-        out (c),a
-
         ; W5100 IPRAW mode with ICMP protocol.
         ld a,($1001)
         ld ($140C),a            ; Sn_DIPR = gateway
