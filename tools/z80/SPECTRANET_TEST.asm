@@ -3012,6 +3012,7 @@ TNFS_TEST:
         xor a
         ld (TNFS_SERVER_PASS_COUNT),a
         ld (TNFS_SERVER_FAIL_COUNT),a
+        ld (TNFS_FILE_TEST_DONE),a
 
 TNFS_SERVER_LOOP:
         ld hl,(TNFS_SERVER_PTR)
@@ -3080,6 +3081,15 @@ TNFS_SERVER_READDIR_ENTRY:
         jp nz,TNFS_SERVER_READDIR_LOOP
 
 TNFS_SERVER_READDIR_DONE:
+        ; The first public server exposes a known TAP file. Exercise the
+        ; original TNFS OPEN/READ/CLOSE vectors once, then continue the sweep.
+        ld a,(TNFS_FILE_TEST_DONE)
+        or a
+        jr nz,TNFS_SERVER_SKIP_FILE_TEST
+        inc a
+        ld (TNFS_FILE_TEST_DONE),a
+        call TNFS_PUBLIC_FILE_TEST
+TNFS_SERVER_SKIP_FILE_TEST:
         ld hl,MSG_TNFS_SERVER_READDIR_OK
         call EFPRINT
 
@@ -3146,6 +3156,77 @@ TNFS_SERVER_NEXT:
 TNFS_SERVER_SWEEP_DONE:
         ld hl,MSG_TNFS_SERVER_SWEEP_DONE
         call EFPRINT
+        ret
+
+; Exercise real file I/O against vexed4.alioth.net. The file is the third
+; root entry reported by the successful READDIR test above.
+; OPEN: A=mount point, DE=O_RDONLY (1), BC=mode (0), HL=path.
+; READ: A=file descriptor, BC=requested bytes, DE=destination.
+; CLOSE: A=file descriptor.
+TNFS_PUBLIC_FILE_TEST:
+        xor a                       ; mount point 0
+        ld de,1                     ; POSIX O_RDONLY
+        ld bc,0                     ; mode unused for read-only open
+        ld hl,TNFS_FILE_PATH
+        ld ix,$3EB1                 ; original TNFS OPEN vector
+        call $3FFD                  ; IXCALL (HL is an argument)
+        jp c,TNFS_FILE_OPEN_FAIL
+        ld (TNFS_FILE_HANDLE),a
+        ld hl,MSG_TNFS_FILE_OPEN_OK
+        call EFPRINT
+
+        ld a,(TNFS_FILE_HANDLE)
+        ld bc,32
+        ld de,TNFS_FILE_BUFFER
+        ld hl,$3EC9                 ; original TNFS READ vector
+        call $3FFA                  ; HLCALL
+        jp c,TNFS_FILE_READ_FAIL_CLOSE
+        ld a,b
+        or a
+        jp nz,TNFS_FILE_READ_FAIL_CLOSE
+        ld a,c
+        cp 32
+        jp nz,TNFS_FILE_READ_FAIL_CLOSE
+
+        ; A TAP file starts with a 16-bit block length followed by a flag
+        ; byte (00h header or FFh data). This checks returned payload bytes.
+        ld a,(TNFS_FILE_BUFFER+2)
+        or a
+        jr z,TNFS_FILE_DATA_OK
+        cp $FF
+        jp nz,TNFS_FILE_READ_FAIL_CLOSE
+
+TNFS_FILE_DATA_OK:
+        ld hl,MSG_TNFS_FILE_READ_OK
+        call EFPRINT
+        ld a,(TNFS_FILE_HANDLE)
+        ld hl,$3ED2                 ; original TNFS CLOSE vector
+        call $3FFA
+        jp c,TNFS_FILE_CLOSE_FAIL
+        ld hl,MSG_TNFS_FILE_CLOSE_OK
+        call EFPRINT
+        or a                        ; return success with carry clear
+        ret
+
+TNFS_FILE_OPEN_FAIL:
+        ld hl,MSG_TNFS_FILE_OPEN_FAIL
+        call EFPRINT
+        scf
+        ret
+
+TNFS_FILE_READ_FAIL_CLOSE:
+        ld hl,MSG_TNFS_FILE_READ_FAIL
+        call EFPRINT
+        ld a,(TNFS_FILE_HANDLE)
+        ld hl,$3ED2
+        call $3FFA                 ; best-effort close after a read failure
+        scf
+        ret
+
+TNFS_FILE_CLOSE_FAIL:
+        ld hl,MSG_TNFS_FILE_CLOSE_FAIL
+        call EFPRINT
+        scf
         ret
 
 
@@ -4143,6 +4224,21 @@ MSG_TNFS_SERVER_FAIL_UMOUNT:
         db "  FAIL: UMOUNT",13,10,13,10,0
 MSG_TNFS_SERVER_SWEEP_DONE:
         db "TNFS PUBLIC SERVER SWEEP COMPLETE",13,10,0
+MSG_TNFS_FILE_OPEN_OK:
+        db "  FILE OPEN: OK",13,10,0
+MSG_TNFS_FILE_READ_OK:
+        db "  FILE READ: OK (32 BYTES; TAP HEADER VALID)",13,10,0
+MSG_TNFS_FILE_CLOSE_OK:
+        db "  FILE CLOSE: OK",13,10,0
+MSG_TNFS_FILE_OPEN_FAIL:
+        db "  FILE OPEN: FAIL",13,10,0
+MSG_TNFS_FILE_READ_FAIL:
+        db "  FILE READ: FAIL / INVALID TAP HEADER",13,10,0
+MSG_TNFS_FILE_CLOSE_FAIL:
+        db "  FILE CLOSE: FAIL",13,10,0
+
+TNFS_FILE_PATH:
+        db "/Instr-BuzzsawFL.tap",0
 
 TNFS_SERVER_TABLE:
         dw TNFS_HOST_VEXED,TNFS_HOST_MARKROUND,TNFS_HOST_NIHIRASH
@@ -4178,8 +4274,14 @@ TNFS_READ_REMAINING:
         ds 1
 TNFS_DIR_HANDLE:
         ds 1
+TNFS_FILE_TEST_DONE:
+        ds 1
+TNFS_FILE_HANDLE:
+        ds 1
 TNFS_DIR_BUFFER:
         ds 128
+TNFS_FILE_BUFFER:
+        ds 32
 
 
 ORIG_EXHAUST_FDS:
