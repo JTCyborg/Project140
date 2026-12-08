@@ -38,14 +38,14 @@ START:
         call EFPRINT
 
         ; Exercise the original R1002.1 socket API, not direct W5100 writes.
-        ; socket(SOCK_DGRAM) must allocate hardware socket 0 and return fd 0.
+        ; socket(SOCK_DGRAM) must allocate hardware socket 0.
+        ; R1002.1 file descriptors are indexes into v_fd1hwsock at 3F14h,
+        ; so the first descriptor is 14h (not zero).
         ld c,2                  ; SOCK_DGRAM
         ld hl,$3E00             ; SOCKET jump-table entry
         call $3FFA              ; HLCALL
         jp c,FAIL_ORIG_SOCKET_OPEN
-        cp 4
-        jp nc,FAIL_ORIG_SOCKET_OPEN
-        or a                    ; reset initializes the first free fd to zero
+        cp $14
         jp nz,FAIL_ORIG_SOCKET_OPEN
         ld (ORIGINAL_SOCKET_FD),a
 
