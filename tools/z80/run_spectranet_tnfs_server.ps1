@@ -227,12 +227,16 @@ try {
                             }
 
                             $handle = [int]$payload[0]
-                            if ($session.Directories.Remove($handle)) {
+                            if ($session.Directories.ContainsKey($handle)) {
+                                # Hashtable.Remove() returns no value in PowerShell;
+                                # test existence separately before removing the handle.
+                                [void]$session.Directories.Remove($handle)
                                 $response = New-TnfsResponse $sessionId $sequence $command 0x00
                                 Write-Host "[TNFS] CLOSEDIR handle=$handle"
                             }
                             else {
                                 $response = New-TnfsResponse $sessionId $sequence $command 0x06
+                                Write-Host "[TNFS] CLOSEDIR unknown handle=$handle"
                             }
                         }
 
