@@ -3314,6 +3314,10 @@ ORIG_ACCEPT_COMPARE:
         ld hl,MSG_ORIG_FD_REUSE
         call EFPRINT
 
+        ; Verify that the original ROM allocates all four W5100 hardware
+        ; sockets, rejects a fifth allocation, and recovers after CLOSE.
+        call ORIGINAL_SOCKET_EXHAUSTION_TEST
+
         ; The next direct-register IPRAW test also starts with PAGEIN on
         ; and page A selecting the W5100 register bank.
         ld a,$01
@@ -3323,6 +3327,144 @@ ORIG_ACCEPT_COMPARE:
         ld bc,$003B
         out (c),a
 
+        ret
+
+ORIGINAL_SOCKET_EXHAUSTION_TEST:
+        ; Allocate all four hardware sockets through the original API.
+        ld c,2                  ; SOCK_DGRAM
+        ld hl,$3E00             ; SOCKET
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_EXHAUST
+        cp $14
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld (ORIG_EXHAUST_FDS),a
+
+        ld c,2
+        ld hl,$3E00
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_EXHAUST
+        cp $15
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld (ORIG_EXHAUST_FDS+1),a
+
+        ld c,2
+        ld hl,$3E00
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_EXHAUST
+        cp $16
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld (ORIG_EXHAUST_FDS+2),a
+
+        ld c,2
+        ld hl,$3E00
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_EXHAUST
+        cp $17
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld (ORIG_EXHAUST_FDS+3),a
+
+        ; The four sockets must all be open in UDP mode.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1400)
+        cp $02
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1500)
+        cp $02
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1503)
+        cp $22
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1600)
+        cp $02
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1603)
+        cp $22
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1700)
+        cp $02
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld a,($1703)
+        cp $22
+        jp nz,FAIL_ORIG_SOCKET_EXHAUST
+        ld hl,MSG_ORIG_SOCKET_FOUR
+        call EFPRINT
+
+        ; Restore the ROM's expected page-A mapping before HLCALL.
+        ld a,$1F
+        ld bc,$003B
+        out (c),a
+
+        ; A fifth socket must fail with carry set because W5100 has only
+        ; four hardware sockets.
+        ld c,2
+        ld hl,$3E00
+        call $3FFA
+        jp nc,FAIL_ORIG_SOCKET_FIFTH
+        ld hl,MSG_ORIG_SOCKET_FIFTH
+        call EFPRINT
+
+        ; Release all four descriptors through the original CLOSE API.
+        ld a,(ORIG_EXHAUST_FDS)
+        ld hl,$3E03
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,(ORIG_EXHAUST_FDS+1)
+        ld hl,$3E03
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,(ORIG_EXHAUST_FDS+2)
+        ld hl,$3E03
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,(ORIG_EXHAUST_FDS+3)
+        ld hl,$3E03
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_RECOVERY
+
+        ; All four hardware sockets must be CLOSED again.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1403)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,($1503)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,($1603)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,($1703)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_RECOVERY
+
+        ; Restore page A, then prove the first descriptor can be reused.
+        ld a,$1F
+        ld bc,$003B
+        out (c),a
+        ld c,2
+        ld hl,$3E00
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_RECOVERY
+        cp $14
+        jp nz,FAIL_ORIG_SOCKET_RECOVERY
+        ld a,$14
+        ld hl,$3E03
+        call $3FFA
+        jp c,FAIL_ORIG_SOCKET_RECOVERY
+        ld hl,MSG_ORIG_SOCKET_RECOVERY
+        call EFPRINT
         ret
 
 FAIL_ORIG_UDP_OPEN:
@@ -3484,6 +3626,15 @@ FAIL_ORIG_ACCEPT_CLOSE:
 FAIL_ORIG_FD_REUSE:
         ld hl,ERR_ORIG_FD_REUSE
         jp REPORT_FAIL
+FAIL_ORIG_SOCKET_EXHAUST:
+        ld hl,ERR_ORIG_SOCKET_EXHAUST
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_FIFTH:
+        ld hl,ERR_ORIG_SOCKET_FIFTH
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_RECOVERY:
+        ld hl,ERR_ORIG_SOCKET_RECOVERY
+        jp REPORT_FAIL
 
 MSG_ORIG_LISTEN:
         db "ORIGINAL ROM BIND / LISTEN: OK",13,10,0
@@ -3507,6 +3658,12 @@ MSG_ORIG_ACCEPT_CLOSE:
         db "ORIGINAL ROM TCP ACCEPT / CLIENT / LISTENER CLOSE: OK",13,10,0
 MSG_ORIG_FD_REUSE:
         db "ORIGINAL ROM SOCKET DESCRIPTOR REUSE: OK",13,10,0
+MSG_ORIG_SOCKET_FOUR:
+        db "ORIGINAL ROM SOCKET 4/4 HARDWARE ALLOCATION: OK",13,10,0
+MSG_ORIG_SOCKET_FIFTH:
+        db "ORIGINAL ROM SOCKET 5TH ALLOCATION REJECTED: OK",13,10,0
+MSG_ORIG_SOCKET_RECOVERY:
+        db "ORIGINAL ROM SOCKET EXHAUSTION RECOVERY: OK",13,10,0
 
 ERR_ORIG_LISTEN_OPEN:
         db "FAIL: ORIGINAL ROM LISTEN SOCKET OPEN",13,10,0
@@ -3544,6 +3701,15 @@ ERR_ORIG_ACCEPT_CLOSE:
         db "FAIL: ORIGINAL ROM TCP ACCEPT / CLIENT / LISTENER CLOSE",13,10,0
 ERR_ORIG_FD_REUSE:
         db "FAIL: ORIGINAL ROM SOCKET DESCRIPTOR REUSE",13,10,0
+ERR_ORIG_SOCKET_EXHAUST:
+        db "FAIL: ORIGINAL ROM SOCKET 4/4 HARDWARE ALLOCATION",13,10,0
+ERR_ORIG_SOCKET_FIFTH:
+        db "FAIL: ORIGINAL ROM SOCKET FIFTH ALLOCATION NOT REJECTED",13,10,0
+ERR_ORIG_SOCKET_RECOVERY:
+        db "FAIL: ORIGINAL ROM SOCKET EXHAUSTION RECOVERY",13,10,0
+
+ORIG_EXHAUST_FDS:
+        ds 4
 
 ORIG_LOOPBACK_CLIENT_FD:
         ds 1
