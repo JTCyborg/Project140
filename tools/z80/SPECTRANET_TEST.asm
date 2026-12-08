@@ -2846,12 +2846,12 @@ FAIL_ORIG_UDP_SEGMENT:
         jp REPORT_FAIL
 
 ProgramEnd:
-        ASSERT ProgramEnd <= $B000
+        ASSERT ProgramEnd <= $C000
 
 ; -------------------------------------------------------------------------
 ; TNFS integration code occupies the reserved $B000-$BFFF gap.
-; The main test ends at or below $B000; the original UDP API test starts at $C000.
-        ORG $B000
+; The main test occupies $8000-$BFFF; UDP code/data are at $C000 and TNFS code at $E000.
+        ORG $E000
 TNFS_TEST:
         ld ix,TNFS_MOUNT_ARGS
         xor a                       ; VFS mount point 0
@@ -2990,6 +2990,8 @@ FAIL_TNFS_CLOSEDIR:
 FAIL_TNFS_UMOUNT:
         ld hl,ERR_TNFS_UMOUNT
         jp REPORT_FAIL
+
+TNFS_TEST_END:
 
 ; -------------------------------------------------------------------------
 ; Original R1002.1 UDP SENDTO/RECVFROM test. Loaded separately at C000h.
@@ -4042,4 +4044,4 @@ basic_loader_end:
         SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
         ; Keep the C000h UDP routine in the same CODE file as the main test.
         ; This avoids a second BASIC/TR-DOS command after the first LOAD.
-        SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,UDPTestEnd-$8000
+        SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,TNFS_TEST_END-$8000
