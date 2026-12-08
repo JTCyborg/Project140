@@ -1587,6 +1587,9 @@ REFUSED_CONNECT_READY:
         ld a,($1015)
         and $01
         jp z,FAIL_IRQ_MASK
+        ; With TIMEOUT still pending, restoring both masks must assert the
+        ; emulated active-low W5100 /INT line (host console trace). The W1C
+        ; below must deassert it again without losing the common IR summary.
         ld a,$0F
         ld ($1016),a            ; restore common socket interrupt mask
         ld a,$1F
