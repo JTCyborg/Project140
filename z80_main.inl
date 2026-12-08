@@ -279,7 +279,7 @@ Z80INLINE unsigned char m1_cycle(Z80 *cpu)
       set_banks();
       spectranet_pageout_trace_active = true;
       spectranet_pageout_trace_count = 0;
-      printf("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\\r\\n",
+      printf("[SPECTRANET] PAGEOUT PC=%04X SP=%04X BANK0=%08lX FLAGS=%08lX\r\n",
          trace_pc, cpu->sp & 0xFFFF,
          (unsigned long)(bankr[0] - memory), (unsigned long)comp.flags);
       fflush(stdout);
