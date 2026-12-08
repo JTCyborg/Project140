@@ -22,9 +22,9 @@ set "RESULT=%ERRORLEVEL%"
 :finish
 echo.
 if "%RESULT%"=="0" (
-    echo [OK] At least one executable module was found.
+    echo [OK] TNFS module and init vector were found.
 ) else if "%RESULT%"=="1" (
-    echo [WARNING] No executable ROM modules were found.
+    echo [WARNING] TNFS module was not found or has no init vector.
 ) else (
     echo [ERROR] Inspection failed with exit code %RESULT%.
 )
