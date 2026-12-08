@@ -1809,6 +1809,85 @@ PARTIAL_RX_SIZE_OK:
         ld hl,MSG_RECOVERY
         call EFPRINT
 
+        ; Verify that the W5100 level interrupt reaches the Z80 and an IM2 ISR.
+        ; IntVec() may return FF or a floating-bus byte. Fill all 257 possible
+        ; vector-table bytes with B2h, making every IM2 lookup jump to B2B2h.
+        ld hl,$B000
+        ld de,$B001
+        ld bc,$0100
+        ld (hl),$B2
+        ldir
+        ld hl,IRQ_HANDLER_IMAGE
+        ld de,$B2B2
+        ld bc,IRQ_HANDLER_IMAGE_END-IRQ_HANDLER_IMAGE
+        ldir
+        xor a
+        ld (IRQ_COUNT),a
+        ld a,$B0
+        ld i,a
+        im 2
+
+        ; Clear stale socket causes, enable socket 0 /INT, and provoke a
+        ; deterministic refused TCP connection to 127.0.0.1:1.
+        ld a,$FF
+        ld ($1402),a
+        ld a,$01
+        ld ($1016),a            ; common IMR: socket 0 only
+        ld a,$04
+        ld ($1400),a            ; S0 TCP
+        ld a,$C3
+        ld ($1404),a
+        ld a,$64
+        ld ($1405),a            ; local port C364h
+        ld a,127
+        ld ($140C),a
+        xor a
+        ld ($140D),a
+        ld ($140E),a
+        ld a,1
+        ld ($140F),a            ; remote 127.0.0.1
+        xor a
+        ld ($1410),a
+        inc a
+        ld ($1411),a            ; remote port 1
+        ld a,$01
+        ld ($1401),a            ; OPEN
+        ld a,($1403)
+        cp $22
+        jp nz,FAIL_Z80_IRQ_OPEN
+        ld a,$04
+        ld ($1401),a            ; CONNECT
+        ei
+
+        ; The ISR increments IRQ_COUNT only when Sn_IR.TIMEOUT is pending.
+        ; Periodic ULA interrupts therefore cannot produce a false pass.
+        ld b,120
+WAIT_Z80_IRQ:
+        ld a,(IRQ_COUNT)
+        or a
+        jr nz,Z80_IRQ_ACCEPTED
+        call WAIT_TICK
+        djnz WAIT_Z80_IRQ
+        jp FAIL_Z80_IRQ_TIMEOUT
+
+Z80_IRQ_ACCEPTED:
+        di
+        xor a
+        ld ($1016),a            ; mask W5100 while checking the cleared cause
+        ld a,($1402)
+        and $08
+        jp nz,FAIL_Z80_IRQ_CLEAR
+        ld a,($1015)
+        and $01
+        jp nz,FAIL_Z80_IRQ_CLEAR
+        ld a,$10
+        ld ($1401),a            ; CLOSE
+        ld a,($1403)
+        or a
+        jp nz,FAIL_Z80_IRQ_CLOSE
+        ld hl,MSG_Z80_IRQ
+        call EFPRINT
+
         ld hl,MSG_OK
         call EFPRINT
         jp HALT
@@ -1981,6 +2060,18 @@ FAIL_RECOVERY_DATA:
 FAIL_PARTIAL_RX:
         ld hl,ERR_PARTIAL_RX
         jp REPORT_FAIL
+FAIL_Z80_IRQ_OPEN:
+        ld hl,ERR_Z80_IRQ_OPEN
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_TIMEOUT:
+        ld hl,ERR_Z80_IRQ_TIMEOUT
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_CLEAR:
+        ld hl,ERR_Z80_IRQ_CLEAR
+        jp REPORT_FAIL
+FAIL_Z80_IRQ_CLOSE:
+        ld hl,ERR_Z80_IRQ_CLOSE
+        jp REPORT_FAIL
 REPORT_FAIL:
         call EFPRINT
 
@@ -2088,6 +2179,8 @@ MSG_RECOVERY:
         db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
 MSG_PARTIAL_RX:
         db "W5100 UDP PARTIAL RECV / RX BUFFER EMPTY: OK",13,10,0
+MSG_Z80_IRQ:
+        db "W5100 Z80 IM2 /INT HANDLER: OK",13,10,0
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
@@ -2203,6 +2296,14 @@ ERR_RECOVERY_DATA:
         db "FAIL: REPEATED DNS RESPONSE DATA",13,10,0
 ERR_PARTIAL_RX:
         db "FAIL: UDP PARTIAL RECV / RX_RSR ACCOUNTING",13,10,0
+ERR_Z80_IRQ_OPEN:
+        db "FAIL: Z80 IRQ TEST TCP SOCKET OPEN",13,10,0
+ERR_Z80_IRQ_TIMEOUT:
+        db "FAIL: Z80 DID NOT ACCEPT W5100 /INT",13,10,0
+ERR_Z80_IRQ_CLEAR:
+        db "FAIL: Z80 IRQ HANDLER DID NOT CLEAR W5100 CAUSE",13,10,0
+ERR_Z80_IRQ_CLOSE:
+        db "FAIL: Z80 IRQ TEST SOCKET CLOSE",13,10,0
 
 ; DNS A query for example.com, transaction ID 1401h.
 DNS_QUERY:
@@ -2244,6 +2345,26 @@ TCP_MULTI_REQUEST1:
         db "Host: example.com",13,10
         db "Connection: close",13,10,13,10
 TCP_MULTI_REQUEST1_END:
+
+IRQ_COUNT EQU $B101
+
+; Copied to B2B2h before enabling IM2. The handler only acknowledges the
+; controlled S0 TIMEOUT cause and records that the CPU actually entered it.
+IRQ_HANDLER_IMAGE:
+        push af
+        ld a,($1402)
+        and $08
+        jr z,IRQ_HANDLER_DONE
+        ld a,$08
+        ld ($1402),a            ; W1C Sn_IR.TIMEOUT
+        ld a,(IRQ_COUNT)
+        inc a
+        ld (IRQ_COUNT),a
+IRQ_HANDLER_DONE:
+        pop af
+        ei
+        reti
+IRQ_HANDLER_IMAGE_END:
 
 ProgramEnd:
         ASSERT ProgramEnd <= $B000
