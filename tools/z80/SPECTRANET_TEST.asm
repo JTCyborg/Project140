@@ -3314,6 +3314,31 @@ ORIG_ACCEPT_COMPARE:
         ld hl,MSG_ORIG_FD_REUSE
         call EFPRINT
 
+        ; Check that all four W5100 hardware sockets are CLOSED before
+        ; starting the exhaustion test. This identifies leaks from earlier
+        ; API tests instead of reporting a generic allocation failure.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1403)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_BASE_S0
+        ld a,($1503)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_BASE_S1
+        ld a,($1603)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_BASE_S2
+        ld a,($1703)
+        or a
+        jp nz,FAIL_ORIG_SOCKET_BASE_S3
+        ld a,$1F
+        ld bc,$003B
+        out (c),a
+
         ; Verify that the original ROM allocates all four W5100 hardware
         ; sockets, rejects a fifth allocation, and recovers after CLOSE.
         call ORIGINAL_SOCKET_EXHAUSTION_TEST
@@ -3635,6 +3660,18 @@ FAIL_ORIG_SOCKET_FIFTH:
 FAIL_ORIG_SOCKET_RECOVERY:
         ld hl,ERR_ORIG_SOCKET_RECOVERY
         jp REPORT_FAIL
+FAIL_ORIG_SOCKET_BASE_S0:
+        ld hl,ERR_ORIG_SOCKET_BASE_S0
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_BASE_S1:
+        ld hl,ERR_ORIG_SOCKET_BASE_S1
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_BASE_S2:
+        ld hl,ERR_ORIG_SOCKET_BASE_S2
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_BASE_S3:
+        ld hl,ERR_ORIG_SOCKET_BASE_S3
+        jp REPORT_FAIL
 
 MSG_ORIG_LISTEN:
         db "ORIGINAL ROM BIND / LISTEN: OK",13,10,0
@@ -3707,6 +3744,14 @@ ERR_ORIG_SOCKET_FIFTH:
         db "FAIL: ORIGINAL ROM SOCKET FIFTH ALLOCATION NOT REJECTED",13,10,0
 ERR_ORIG_SOCKET_RECOVERY:
         db "FAIL: ORIGINAL ROM SOCKET EXHAUSTION RECOVERY",13,10,0
+ERR_ORIG_SOCKET_BASE_S0:
+        db "FAIL: SOCKET 0 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
+ERR_ORIG_SOCKET_BASE_S1:
+        db "FAIL: SOCKET 1 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
+ERR_ORIG_SOCKET_BASE_S2:
+        db "FAIL: SOCKET 2 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
+ERR_ORIG_SOCKET_BASE_S3:
+        db "FAIL: SOCKET 3 NOT CLOSED BEFORE EXHAUSTION TEST",13,10,0
 
 ORIG_EXHAUST_FDS:
         ds 4
