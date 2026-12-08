@@ -142,6 +142,8 @@ namespace
     static bool g_pagein_pending = false;
     static bool g_pageout_pending = false;
     static bool g_tnfs_init_logged = false;
+    static bool g_tnfs_trace_active = false;
+    static unsigned g_tnfs_trace_count = 0;
 
     enum flash_chip_type
     {
@@ -563,6 +565,20 @@ namespace
 
         spectranet_debug_printf(
             "Spectranet: blank Flash network config initialized in RAM (static host adapter settings)\n");
+        spectranet_debug_printf(
+            "Spectranet: volatile config IP=%u.%u.%u.%u MASK=%u.%u.%u.%u GW=%u.%u.%u.%u DNS=%u.%u.%u.%u FLAGS=%02X MAC=%02X:%02X:%02X:%02X:%02X:%02X\n",
+            g_flash[base + 0x0E], g_flash[base + 0x0F],
+            g_flash[base + 0x10], g_flash[base + 0x11],
+            g_flash[base + 0x04], g_flash[base + 0x05],
+            g_flash[base + 0x06], g_flash[base + 0x07],
+            g_flash[base + 0x00], g_flash[base + 0x01],
+            g_flash[base + 0x02], g_flash[base + 0x03],
+            g_flash[base + 0x24], g_flash[base + 0x25],
+            g_flash[base + 0x26], g_flash[base + 0x27],
+            g_flash[base + 0x12],
+            g_flash[base + 0x08], g_flash[base + 0x09],
+            g_flash[base + 0x0A], g_flash[base + 0x0B],
+            g_flash[base + 0x0C], g_flash[base + 0x0D]);
     }
 
     static unsigned short icmp_checksum(const unsigned char* data,
@@ -1680,6 +1696,8 @@ void spectranet_init(const char* ini_path)
     g_pagein_pending = false;
     g_pageout_pending = false;
     g_tnfs_init_logged = false;
+    g_tnfs_trace_active = false;
+    g_tnfs_trace_count = 0;
 
     memset(g_flash, 0xFF, sizeof(g_flash));
     memset(g_sram, 0x00, sizeof(g_sram));
@@ -1792,8 +1810,24 @@ bool spectranet_m1_trap(unsigned address)
         g_page_b == 0x03 && address == 0x2053)
     {
         g_tnfs_init_logged = true;
+        g_tnfs_trace_active = true;
+        g_tnfs_trace_count = 0;
         spectranet_debug_printf(
             "Spectranet: TNFS module init vector entered (Flash page 03, PC=2053)\n");
+    }
+
+    // Capture only the first 256 instruction fetches after TNFS init begins.
+    if (g_tnfs_trace_active && g_tnfs_trace_count < 256)
+    {
+        ++g_tnfs_trace_count;
+        spectranet_debug_printf(
+            "Spectranet: TNFS M1 #%03u PC=%04X A=%02X B=%02X CTRL=%02X\n",
+            g_tnfs_trace_count, address, g_page_a, g_page_b, g_control);
+        if (g_tnfs_trace_count == 256)
+        {
+            g_tnfs_trace_active = false;
+            spectranet_debug_printf("Spectranet: TNFS M1 trace complete\n");
+        }
     }
 
     // EXECTRAP is a one-M1 status indication for the fixed page-out vector.
