@@ -2045,6 +2045,8 @@ Z80_TCP_DISCON_OK:
         ld ($1425),a
         ld a,$20
         ld ($1401),a            ; SEND DNS query
+        ld a,$01
+        ld ($1016),a            ; unmask S0 IRQ after TCP checks
         ei
 
         ld b,150
