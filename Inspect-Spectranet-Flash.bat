@@ -1,8 +1,8 @@
 @echo off
 setlocal
-set "ROOT=%~dp0..\.."
-set "SCRIPT=%ROOT%\tools\spectranet\inspect_flash.py"
-set "IMAGE=%ROOT%\x32\spectranet.rom"
+set "ROOT=%~dp0"
+set "SCRIPT=%ROOT%tools\spectranet\inspect_flash.py"
+set "IMAGE=%ROOT%x32\spectranet.rom"
 
 if not exist "%SCRIPT%" (
     echo [ERROR] Inspector script not found: "%SCRIPT%"
