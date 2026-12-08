@@ -3181,6 +3181,29 @@ TNFS_PUBLIC_FILE_TEST:
         ld hl,$3EC9                 ; original TNFS READ vector
         call $3FFA                  ; HLCALL
         jp c,TNFS_FILE_READ_FAIL_CLOSE
+
+        ; Report the actual byte count and first eight payload bytes before
+        ; validating them. This distinguishes a short read from bad data.
+        ld a,b
+        call EFHEXBYTE
+        ld a,c
+        call EFHEXBYTE
+        ld a,' '
+        out ($EF),a
+        ld hl,TNFS_FILE_BUFFER
+        ld b,8
+TNFS_FILE_DUMP_LOOP:
+        ld a,(hl)
+        call EFHEXBYTE
+        ld a,' '
+        out ($EF),a
+        inc hl
+        djnz TNFS_FILE_DUMP_LOOP
+        ld a,13
+        out ($EF),a
+        ld a,10
+        out ($EF),a
+
         ld a,b
         or a
         jp nz,TNFS_FILE_READ_FAIL_CLOSE
