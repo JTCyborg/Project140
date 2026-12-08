@@ -36,6 +36,48 @@ START:
         ld hl,MSG_ROM_API
         call EFPRINT
 
+        ; Exercise the original R1002.1 socket API, not direct W5100 writes.
+        ; socket(SOCK_DGRAM) must allocate hardware socket 0 and return fd 0.
+        ld c,2                  ; SOCK_DGRAM
+        ld hl,$3E00             ; SOCKET jump-table entry
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_SOCKET_OPEN
+        cp 4
+        jp nc,FAIL_ORIG_SOCKET_OPEN
+        ld (ORIGINAL_SOCKET_FD),a
+
+        ; Inspect the hardware state after the original API returns.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1400)            ; S0_MR must be SOCK_DGRAM
+        cp $02
+        jp nz,FAIL_ORIG_SOCKET_MODE
+        ld a,($1403)            ; S0_SR must be SOCK_UDP
+        cp $22
+        jp nz,FAIL_ORIG_SOCKET_STATE
+        ld hl,MSG_ORIG_SOCKET_OPEN
+        call EFPRINT
+
+        ; Close the descriptor through the original ROM API.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E03             ; CLOSE jump-table entry
+        call $3FFA              ; HLCALL
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1403)            ; S0_SR must return to SOCK_CLOSED
+        or a
+        jp nz,FAIL_ORIG_SOCKET_CLOSE
+        ld hl,MSG_ORIG_SOCKET_CLOSE
+        call EFPRINT
+
         ; Enable the Spectranet memory overlay before accessing 1000h/2000h.
         ; The test program runs at 8000h, outside the overlay, so it can safely
         ; keep executing while the lower 16 KiB is mapped to Spectranet.
@@ -2096,6 +2138,18 @@ Z80_UDP_DATA_READY:
         call EFPRINT
         jp HALT
 
+FAIL_ORIG_SOCKET_OPEN:
+        ld hl,ERR_ORIG_SOCKET_OPEN
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_MODE:
+        ld hl,ERR_ORIG_SOCKET_MODE
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_STATE:
+        ld hl,ERR_ORIG_SOCKET_STATE
+        jp REPORT_FAIL
+FAIL_ORIG_SOCKET_CLOSE:
+        ld hl,ERR_ORIG_SOCKET_CLOSE
+        jp REPORT_FAIL
 FAIL_PAGE_A:
         ld hl,ERR_PAGE_A
         jp REPORT_FAIL
@@ -2339,6 +2393,10 @@ MSG_ROM_API_SCREEN:
         db "ORIGINAL SPECTRANET ROM API DISPATCH OK",13,10,0
 MSG_ROM_API:
         db "ORIGINAL ROM HLCALL / IXCALL DISPATCH: OK",13,10,0
+MSG_ORIG_SOCKET_OPEN:
+        db "ORIGINAL ROM SOCKET / W5100 UDP OPEN: OK",13,10,0
+MSG_ORIG_SOCKET_CLOSE:
+        db "ORIGINAL ROM CLOSE / W5100 SOCKET CLOSED: OK",13,10,0
 MSG_PAGE_A:
         db "PAGE A BUFFER MAP: OK",13,10,0
 MSG_PAGE_B:
@@ -2422,6 +2480,14 @@ MSG_Z80_IRQ:
 MSG_OK:
         db "W5100 HARDWARE SMOKE TEST: PASS",13,10,0
 
+ERR_ORIG_SOCKET_OPEN:
+        db "FAIL: ORIGINAL ROM SOCKET ALLOCATION",13,10,0
+ERR_ORIG_SOCKET_MODE:
+        db "FAIL: ORIGINAL ROM SOCKET MODE",13,10,0
+ERR_ORIG_SOCKET_STATE:
+        db "FAIL: ORIGINAL ROM SOCKET UDP STATE",13,10,0
+ERR_ORIG_SOCKET_CLOSE:
+        db "FAIL: ORIGINAL ROM SOCKET CLOSE",13,10,0
 ERR_PAGE_A:
         db "FAIL: PAGE A BUFFER MAP",13,10,0
 ERR_PAGE_B:
@@ -2570,6 +2636,8 @@ DNS_QUERY2:
         db $07,"example",$03,"com",$00,$00,$01,$00,$01
 DNS_QUERY2_END:
 
+ORIGINAL_SOCKET_FD:
+        ds 1
 TCP_IP:
         ds 4
 RETRY_COUNT:
