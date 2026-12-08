@@ -161,6 +161,13 @@ START:
         ld a,($1004)
         ld ($3F3C),a
 
+        ; Clear the result first so a false success cannot pass on stale RAM.
+        xor a
+        ld (ROM_DNS_RESULT),a
+        ld (ROM_DNS_RESULT+1),a
+        ld (ROM_DNS_RESULT+2),a
+        ld (ROM_DNS_RESULT+3),a
+
         ; GETHOSTBYNAME takes HL=hostname, DE=4-byte result buffer.
         ; Use IXCALL because HL is an argument, not the jump-table target.
         ld hl,ROM_DNS_HOSTNAME
