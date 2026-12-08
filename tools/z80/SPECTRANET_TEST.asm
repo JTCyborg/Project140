@@ -1570,30 +1570,32 @@ REFUSED_CONNECT_READY:
         or a
         jp nz,FAIL_REFUSED_STATE
 
-        ; Interrupt masks are writable independently of the latched causes.
-        ; Masking must not erase Sn_IR or the common IR summary.
+        ; The classic W5100 has one common interrupt mask (IMR). Its
+        ; socket-register offsets +2C..+2F are reserved, read as zero and
+        ; ignore writes; they are not per-socket Sn_IMR registers.
         ld a,$00
         ld ($1016),a            ; common IMR = 0
-        ld ($142C),a            ; S0_IMR = 0
         ld a,($1016)
         or a
         jp nz,FAIL_IRQ_MASK
+        ld a,$1F
+        ld ($142C),a            ; reserved S0 offset +2C: write must be ignored
         ld a,($142C)
         or a
-        jp nz,FAIL_IRQ_MASK
+        jp nz,FAIL_IRQ_RESERVED
+        ld hl,MSG_IRQ_RESERVED
+        call EFPRINT
         ld a,($1402)
         and $08
         jp z,FAIL_IRQ_MASK
         ld a,($1015)
         and $01
         jp z,FAIL_IRQ_MASK
-        ; With TIMEOUT still pending, restoring both masks must assert the
-        ; emulated active-low W5100 /INT line (host console trace). The W1C
-        ; below must deassert it again without losing the common IR summary.
+        ; With TIMEOUT still pending, restoring common IMR must assert the
+        ; emulated active-low W5100 /INT line (host console trace). W1C below
+        ; must deassert it again while clearing the common IR socket summary.
         ld a,$0F
         ld ($1016),a            ; restore common socket interrupt mask
-        ld a,$1F
-        ld ($142C),a            ; restore S0 interrupt mask
         ld hl,MSG_IRQ_MASK
         call EFPRINT
 
@@ -1955,6 +1957,9 @@ FAIL_IRQ_SUMMARY:
 FAIL_IRQ_MASK:
         ld hl,ERR_IRQ_MASK
         jp REPORT_FAIL
+FAIL_IRQ_RESERVED:
+        ld hl,ERR_IRQ_RESERVED
+        jp REPORT_FAIL
 FAIL_REFUSED_STATE:
         ld hl,ERR_REFUSED_STATE
         jp REPORT_FAIL
@@ -2076,7 +2081,9 @@ MSG_REFUSED:
 MSG_IRQ_SUMMARY:
         db "W5100 GLOBAL SOCKET IRQ SUMMARY / W1C: OK",13,10,0
 MSG_IRQ_MASK:
-        db "W5100 INTERRUPT MASK / IR RETENTION: OK",13,10,0
+        db "W5100 COMMON IMR / IR RETENTION: OK",13,10,0
+MSG_IRQ_RESERVED:
+        db "W5100 RESERVED SOCKET REGISTER +2C: READ ZERO / WRITE IGNORED: OK",13,10,0
 MSG_RECOVERY:
         db "W5100 SOCKET REOPEN / DNS CYCLES 3/3: OK",13,10,0
 MSG_PARTIAL_RX:
@@ -2179,7 +2186,9 @@ ERR_REFUSED_CONNECT:
 ERR_IRQ_SUMMARY:
         db "FAIL: W5100 GLOBAL SOCKET IRQ SUMMARY / W1C",13,10,0
 ERR_IRQ_MASK:
-        db "FAIL: W5100 INTERRUPT MASK / IR RETENTION",13,10,0
+        db "FAIL: W5100 COMMON IMR / IR RETENTION",13,10,0
+ERR_IRQ_RESERVED:
+        db "FAIL: W5100 RESERVED SOCKET REGISTER +2C",13,10,0
 ERR_REFUSED_STATE:
         db "FAIL: REFUSED TCP SOCKET NOT CLOSED",13,10,0
 ERR_RECOVERY_OPEN:
