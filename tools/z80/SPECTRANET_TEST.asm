@@ -3012,7 +3012,7 @@ UDPTestEnd:
 ; Copied from the working Project138 loader:
 ;   - BASIC program is assembled at 6000h (not B000h)
 ;   - first line is CLEAR 32767 only
-;   - lines 20 and 30 use the same tokenized numeric format
+;   - line 20 loads one combined CODE file containing both test segments
 ; -------------------------------------------------------------------------
         ORG     $6000
 CLEAR       EQU $FD
@@ -3035,13 +3035,6 @@ l20:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
         DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETTST", 34, " CODE 32768", $0D
 l20_len EQU     $-l20
 
-        DB      0,25
-        DW      l25_len
-l25:    DB      RANDOMIZE, USR, "15619", $0E, $00, $00
-        DW      15619
-        DB      0, $3A, REM, $3A, "LOAD ", 34, "SPNETUDP", 34, " CODE 49152", $0D
-l25_len EQU     $-l25
-
         DB      0,30
         DW      l30_len
 l30:    DB      RANDOMIZE, USR, "32768", $0E, $00, $00
@@ -3053,5 +3046,6 @@ l30_len EQU     $-l30
 basic_loader_end:
 
         SAVETRD "SpectranetTest.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
-        SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,ProgramEnd-$8000
-        SAVETRD "SpectranetTest.TRD","SPNETUDP.C",$C000,UDPTestEnd-$C000
+        ; Keep the C000h UDP routine in the same CODE file as the main test.
+        ; This avoids a second BASIC/TR-DOS command after the first LOAD.
+        SAVETRD "SpectranetTest.TRD","SPNETTST.C",$8000,UDPTestEnd-$8000
