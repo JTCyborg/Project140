@@ -190,6 +190,148 @@ ORIG_DNS_CHECK_ADDRESS:
         ld hl,MSG_ORIG_GETHOSTBYNAME
         call EFPRINT
 
+        ; Exercise the original R1002.1 UDP SENDTO/RECVFROM API.
+        ; The ROM socket-info structure is:
+        ;   +0..3 remote IPv4, +4..5 remote port (little endian),
+        ;   +6..7 local port (zero asks the ROM for an ephemeral port).
+        ld c,2                  ; SOCK_DGRAM
+        ld hl,$3E00             ; SOCKET
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_UDP_OPEN
+        cp $14
+        jp nz,FAIL_ORIG_UDP_OPEN
+        ld (ORIGINAL_SOCKET_FD),a
+
+        ; Destination = active gateway DNS forwarder, UDP port 53.
+        ld a,($3F39)
+        ld (ORIG_UDP_INFO),a
+        ld a,($3F3A)
+        ld (ORIG_UDP_INFO+1),a
+        ld a,($3F3B)
+        ld (ORIG_UDP_INFO+2),a
+        ld a,($3F3C)
+        ld (ORIG_UDP_INFO+3),a
+        ld a,53
+        ld (ORIG_UDP_INFO+4),a  ; port low byte
+        xor a
+        ld (ORIG_UDP_INFO+5),a  ; port high byte
+        ld (ORIG_UDP_INFO+6),a  ; request automatic local port
+        ld (ORIG_UDP_INFO+7),a
+
+        ; SENDTO takes A=fd, HL=sockinfo, DE=payload, BC=length.
+        ; IXCALL is required because HL is an argument to the ROM routine.
+        ld hl,ORIG_UDP_INFO
+        ld de,DNS_QUERY
+        ld bc,DNS_QUERY_END-DNS_QUERY
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld ix,$3E18             ; SENDTO
+        call $3FFD              ; IXCALL
+        jp c,FAIL_ORIG_UDP_SEND
+
+        ; IXCALL exits through PAGEOUT. Re-enable the overlay and poll the
+        ; W5100 receive count with a bounded wait before calling RECVFROM,
+        ; whose original ROM implementation is deliberately blocking.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld b,100
+WAIT_ORIG_UDP_REPLY:
+        ld a,($1426)            ; S0_RX_RSR high byte
+        or a
+        jr nz,ORIG_UDP_REPLY_READY
+        ld a,($1427)
+        cp 28                   ; 8-byte UDP header + DNS header minimum
+        jr nc,ORIG_UDP_REPLY_READY
+        call WAIT_TICK
+        djnz WAIT_ORIG_UDP_REPLY
+        jp FAIL_ORIG_UDP_TIMEOUT
+
+ORIG_UDP_REPLY_READY:
+        ; RECVFROM returns the UDP payload in DE and fills the 8-byte
+        ; structure with source IPv4, source port, and local port.
+        ld hl,ORIG_UDP_INFO
+        ld de,ORIG_UDP_RX
+        ld bc,128
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld ix,$3E1B             ; RECVFROM
+        call $3FFD              ; IXCALL
+        jp c,FAIL_ORIG_UDP_RECV
+
+        ; The source must be the configured gateway DNS forwarder on port 53.
+        ld a,($3F39)
+        ld hl,ORIG_UDP_INFO
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        inc hl
+        ld a,($3F3A)
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        inc hl
+        ld a,($3F3B)
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        inc hl
+        ld a,($3F3C)
+        cp (hl)
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_INFO+4)
+        cp 53
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_INFO+5)
+        or a
+        jp nz,FAIL_ORIG_UDP_DATA
+
+        ; Validate the DNS response returned by the original ROM API.
+        ld a,(ORIG_UDP_RX)
+        cp $14
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+1)
+        cp $01
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+2)
+        and $80                 ; QR must indicate a response
+        jp z,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+3)
+        and $0F                 ; RCODE must be NOERROR
+        jp nz,FAIL_ORIG_UDP_DATA
+        ld a,(ORIG_UDP_RX+6)
+        ld b,a
+        ld a,(ORIG_UDP_RX+7)
+        or b                    ; ANCOUNT must be non-zero
+        jp z,FAIL_ORIG_UDP_DATA
+        ld hl,MSG_ORIG_UDP
+        call EFPRINT
+
+        ; Close the descriptor through the original ROM API and verify that
+        ; its hardware socket is returned to SOCK_CLOSED.
+        ld a,(ORIGINAL_SOCKET_FD)
+        ld hl,$3E03             ; CLOSE
+        call $3FFA              ; HLCALL
+        jp c,FAIL_ORIG_UDP_CLOSE
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+        ld a,($1403)
+        or a
+        jp nz,FAIL_ORIG_UDP_CLOSE
+        ld hl,MSG_ORIG_UDP_CLOSE
+        call EFPRINT
+
+        ; The next direct-register IPRAW test also starts with PAGEIN on
+        ; and page A selecting the W5100 register bank.
+        ld a,$01
+        ld bc,$033B
+        out (c),a
+        ld a,$40
+        ld bc,$003B
+        out (c),a
+
         ; IXCALL returns through the ROM PAGEOUT trap, which disables the
         ; Spectranet overlay. Restore it and select W5100 register page 40h
         ; before the direct-register IPRAW tests below.
@@ -2207,6 +2349,24 @@ FAIL_ORIG_SOCKET_CLOSE:
 FAIL_ORIG_GETHOSTBYNAME:
         ld hl,ERR_ORIG_GETHOSTBYNAME
         jp REPORT_FAIL
+FAIL_ORIG_UDP_OPEN:
+        ld hl,ERR_ORIG_UDP_OPEN
+        jp REPORT_FAIL
+FAIL_ORIG_UDP_SEND:
+        ld hl,ERR_ORIG_UDP_SEND
+        jp REPORT_FAIL
+FAIL_ORIG_UDP_TIMEOUT:
+        ld hl,ERR_ORIG_UDP_TIMEOUT
+        jp REPORT_FAIL
+FAIL_ORIG_UDP_RECV:
+        ld hl,ERR_ORIG_UDP_RECV
+        jp REPORT_FAIL
+FAIL_ORIG_UDP_DATA:
+        ld hl,ERR_ORIG_UDP_DATA
+        jp REPORT_FAIL
+FAIL_ORIG_UDP_CLOSE:
+        ld hl,ERR_ORIG_UDP_CLOSE
+        jp REPORT_FAIL
 FAIL_PAGE_A:
         ld hl,ERR_PAGE_A
         jp REPORT_FAIL
@@ -2456,6 +2616,10 @@ MSG_ORIG_SOCKET_CLOSE:
         db "ORIGINAL ROM CLOSE / W5100 SOCKET CLOSED: OK",13,10,0
 MSG_ORIG_GETHOSTBYNAME:
         db "ORIGINAL ROM GETHOSTBYNAME EXAMPLE.COM: OK",13,10,0
+MSG_ORIG_UDP:
+        db "ORIGINAL ROM SENDTO / RECVFROM DNS QUERY: OK",13,10,0
+MSG_ORIG_UDP_CLOSE:
+        db "ORIGINAL ROM UDP SOCKET CLOSE: OK",13,10,0
 MSG_PAGE_A:
         db "PAGE A BUFFER MAP: OK",13,10,0
 MSG_PAGE_B:
@@ -2549,6 +2713,18 @@ ERR_ORIG_SOCKET_CLOSE:
         db "FAIL: ORIGINAL ROM SOCKET CLOSE",13,10,0
 ERR_ORIG_GETHOSTBYNAME:
         db "FAIL: ORIGINAL ROM GETHOSTBYNAME / DNS LOOKUP",13,10,0
+ERR_ORIG_UDP_OPEN:
+        db "FAIL: ORIGINAL ROM UDP SOCKET OPEN",13,10,0
+ERR_ORIG_UDP_SEND:
+        db "FAIL: ORIGINAL ROM SENDTO",13,10,0
+ERR_ORIG_UDP_TIMEOUT:
+        db "FAIL: ORIGINAL ROM UDP RESPONSE TIMEOUT",13,10,0
+ERR_ORIG_UDP_RECV:
+        db "FAIL: ORIGINAL ROM RECVFROM",13,10,0
+ERR_ORIG_UDP_DATA:
+        db "FAIL: ORIGINAL ROM RECVFROM SOURCE / DNS DATA",13,10,0
+ERR_ORIG_UDP_CLOSE:
+        db "FAIL: ORIGINAL ROM UDP SOCKET CLOSE",13,10,0
 ERR_PAGE_A:
         db "FAIL: PAGE A BUFFER MAP",13,10,0
 ERR_PAGE_B:
@@ -2703,6 +2879,10 @@ ROM_DNS_RESULT:
         ds 4
 ORIGINAL_SOCKET_FD:
         ds 1
+ORIG_UDP_INFO:
+        ds 8
+ORIG_UDP_RX:
+        ds 128
 TCP_IP:
         ds 4
 RETRY_COUNT:
