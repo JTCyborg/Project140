@@ -1,9 +1,9 @@
 @echo off
 setlocal
-set "ROOT=%~dp0..\\.."
-set "SJASMPLUS=%ROOT%\\tools\\sjasmplus.exe"
-set "ASM=%ROOT%\\tools\\z80\\SPECTRANET_BOOT.asm"
-set "OUTDIR=%ROOT%\\build\\spectranet-tnfs-boot"
+set "ROOT=%~dp0..\.."
+set "SJASMPLUS=%ROOT%\tools\sjasmplus.exe"
+set "ASM=%ROOT%\tools\z80\SPECTRANET_BOOT.asm"
+set "OUTDIR=%ROOT%\build\spectranet-tnfs-boot"
 set "RESULT=0"
 
 if not exist "%SJASMPLUS%" (
@@ -39,13 +39,13 @@ if not "%RESULT%"=="0" (
     echo [ERROR] SjASMPlus failed with exit code %RESULT%.
     goto :finish
 )
-if not exist "%OUTDIR%\\SpectranetTNFSBoot.TRD" (
+if not exist "%OUTDIR%\SpectranetTNFSBoot.TRD" (
     echo [ERROR] TR-DOS image was not generated.
     set "RESULT=1"
     goto :finish
 )
 
-echo [OK] Created "%OUTDIR%\\SpectranetTNFSBoot.TRD"
+echo [OK] Created "%OUTDIR%\SpectranetTNFSBoot.TRD"
 echo [OK] The image auto-runs %mount, %fs 0 and %load "".
 :finish
 echo.
