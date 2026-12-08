@@ -35,21 +35,8 @@ F_browse:
 HTTP_MAIN:
         ld hl,MSG_TITLE
         call PRINT_STRING
-        ld hl,0x3E81             ; PUSHPAGEA
-        call 0x3FFA
-        ld a,0xFC
-        ld hl,0x3E9F             ; RESERVEPAGE
-        call 0x3FFA
-        jp c,ERR_NO_RAM
-        push af
-        ld hl,0x3E33             ; SETPAGEA
-        call 0x3FFA
-        pop af
-        push af                  ; page id, released in HTTP_CLEAN_EXIT
-        ld a,0xFF
-        ld (SOCKET_FD),a
 
-        ; Seed the ROM DNS resolver from the active W5100 gateway.
+        ; Seed the original ROM resolver while page A still exposes W5100.
         ld a,1
         ld bc,0x033B
         out (c),a
@@ -64,6 +51,21 @@ HTTP_MAIN:
         ld ($3F3B),a
         ld a,($1004)
         ld ($3F3C),a
+
+        ; Preserve the W5100 page-A mapping and reserve writable SRAM.
+        ld hl,0x3E81             ; PUSHPAGEA
+        call 0x3FFA
+        ld a,0xFC
+        ld hl,0x3E9F             ; RESERVEPAGE
+        call 0x3FFA
+        jp c,ERR_NO_RAM
+        push af
+        ld hl,0x3E33             ; SETPAGEA
+        call 0x3FFA
+        pop af
+        push af                  ; page id, released in HTTP_CLEAN_EXIT
+        ld a,0xFF
+        ld (SOCKET_FD),a
 
         ld hl,HOST_NAME
         ld de,DNS_RESULT
