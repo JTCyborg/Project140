@@ -35,8 +35,9 @@ line30_len EQU $-line30
         DB      0,40
         DW      line40_len
 line40:
-        ; %mount is registered by the BASEXT ROM module through RST 8.
-        DB      "%mount ", "0", $0E, $00, $00, $00, $00, $00
+        ; BASIC extension statements are stored with the error-code byte first.
+        ; RST 8 reads this $0B byte, then BASEXT matches the following "%mount".
+        DB      $0B, "%mount ", "0", $0E, $00, $00, $00, $00, $00
         DB      ",", 34, "tnfs://tnfs.millhill.org", 34, $0D
 line40_len EQU $-line40
 
