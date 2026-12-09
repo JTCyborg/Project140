@@ -15,6 +15,12 @@ The browser supports keyboard navigation, directory browsing, and launching supp
 
 The known-good Mill Hill connectivity smoke test remains available separately: run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-connect\\SpectranetConnect.TRD`. Its `BOOT.B` mounts `tnfs://tnfs.millhill.org`, lists the root with `%cat`, then loads and runs the server's `boot.zx`. This was the previously tested endpoint and should be used to distinguish general TNFS transport regressions from issues specific to the zx.star.is browser server.
 
+
+
+An alternate public TNFS site is available at [tnfs.markround.com](https://tnfs.markround.com/docs/getting-started/). Build its independent launcher with `tools\\z80\\build_spectranet_markround_trd.bat`; the image is `build\\spectranet-markround\\SpectranetMarkround.TRD`. It mounts `tnfs://tnfs.markround.com/` and loads the site's `boot.zx`. To test it, temporarily set `diskA=..\\build\\spectranet-markround\\SpectranetMarkround.TRD` in `x32\\emul.ini`. This is a separate image and does not change the default autoload disk or the Mill Hill smoke test. The Markround site's setup guide documents adding `tnfs.markround.com` as a Spectranet filesystem and enabling autoboot.
+
+Current diagnostic note: the latest zx.star.is test received a DNS NOERROR/NODATA response (no A record), so no TNFS mount packet followed. Keep the zx.star.is image for later retesting; use the Markround image as the next alternate-server check.
+
 The homemade `SPECTRANET_BROWSER.asm` / `SPECTRANET_BROWSER.bas` disk is retained as an experimental prototype; it is not the recommended browser path.
 
 The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the TNFS session once.
