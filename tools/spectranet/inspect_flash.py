@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect a 128 KiB Spectranet Flash image and its TNFS autoboot setup."""
+"""Inspect a 128 KiB Spectranet Flash image and its BASIC-mount setup."""
 from __future__ import annotations
 
 import argparse
@@ -143,8 +143,8 @@ def inspect(path: Path) -> int:
     if config_error:
         print(f"  [ERROR] {config_error}")
     else:
-        print(f"  filesystem 0: {url or '<unset>'}")
-        print(f"  autoboot    : {'ON' if autoboot else 'OFF' if autoboot == 0 else '<unset>'}")
+        print(f"  filesystem 0: {url or '<unset; BASIC program mounts it>'}")
+        print(f"  ROM autoboot : {'ON' if autoboot else 'OFF' if autoboot == 0 else '<unset>'}")
 
     config = image[NETWORK_CONFIG_OFFSET:NETWORK_CONFIG_OFFSET + 0x100]
     flags = config[0x12]
@@ -166,7 +166,8 @@ def inspect(path: Path) -> int:
     else:
         print("[INFO] Firmware is configured to request DHCP.")
 
-    if missing or config_error or not url or autoboot != 1:
+    if missing or config_error or url is not None or autoboot != 0:
+        print("[ERROR] Expected manual BASIC mount mode: no preset URL and ROM autoboot OFF.")
         return 1
     return 0
 
