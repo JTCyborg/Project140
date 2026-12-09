@@ -113,6 +113,9 @@ assert int.from_bytes(image[0x1F000:0x1F002], "little") == terminator_offset
 assert image[0x1F002:0x1F004] == b"\xFF\x01"
 assert int.from_bytes(image[0x1F004:0x1F006], "little") == len(items)
 assert image[0x1F006:0x1F006 + len(items)] == items
+# Guard the intended startup mode: no preset TNFS URL and ROM autoboot off.
+assert items == bytes([0x81, 0x00])
+assert image[0x1F006] == 0x81 and image[0x1F007] == 0x00
 assert image[0x1F000 + terminator_offset:0x1F002 + terminator_offset] == b"\xFF\xFF"
 
 output.parent.mkdir(parents=True, exist_ok=True)
