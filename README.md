@@ -3,6 +3,18 @@
 Current version: 0.39.0
 
 
+## Spectranet TNFS connection BASIC
+
+Run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-connect\\SpectranetConnect.TRD`. The disk contains an autostart `BOOT.B` and a copy named `CONNECT.B`. The BASIC program executes:
+
+```basic
+%mount 0,"tnfs://tnfs.millhill.org"
+```
+
+It prints a connection message and stops at the BASIC prompt after a successful mount. No network commands need to be typed. `Run-Project140.bat` rebuilds this disk automatically before starting the emulator. The default `x32/emul.ini` uses `RESET=DOS` and loads this TR-DOS image as drive A.
+
+The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled. This avoids mounting the same TNFS server twice: the BASIC program owns the connection and uses the original BASEXT `%mount` command.
+
 ## Spectranet test TR-DOS image
 
 Run `tools\\z80\\build_spectranet_test_trd.bat` to assemble the starter Z80 test program with the repository copy of `tools\\sjasmplus.exe`. It creates `build\\spectranet-test\\SpectranetTest.TRD` with a `boot.B` autostart BASIC loader and the `SPNETTST.C` program. The loader starts the program at 8000h. The generated listing and symbol map are saved alongside the TRD image.
