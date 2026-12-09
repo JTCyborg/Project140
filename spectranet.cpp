@@ -2069,8 +2069,7 @@ bool spectranet_irq_pending()
 bool spectranet_mem_read(unsigned address, unsigned char& value)
 {
     address &= 0xFFFF;
-    if (!g_enabled || address >= 0x4000 ||
-        (!(g_control & 0x01) && address < 0x3000))
+    if (!g_enabled || !(g_control & 0x01) || address >= 0x4000)
         return false;
 
     return read_physical_page(page_for_address(address),
@@ -2080,8 +2079,7 @@ bool spectranet_mem_read(unsigned address, unsigned char& value)
 bool spectranet_mem_write(unsigned address, unsigned char value)
 {
     address &= 0xFFFF;
-    if (!g_enabled || address >= 0x4000 ||
-        (!(g_control & 0x01) && address < 0x3000))
+    if (!g_enabled || !(g_control & 0x01) || address >= 0x4000)
         return false;
 
     return write_physical_page(page_for_address(address),
