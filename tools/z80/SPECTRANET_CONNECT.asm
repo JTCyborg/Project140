@@ -35,9 +35,8 @@ line30_len EQU $-line30
         DB      0,40
         DW      line40_len
 line40:
-        ; 0Bh invokes the Spectranet BASIC-extension parser (BASEXT).
-        ; Without this prefix, Sinclair BASIC reports C Nonsense at 40:1.
-        DB      $0B, "%mount ", "0", $0E, $00, $00, $00, $00, $00
+        ; %mount is registered by the BASEXT ROM module through RST 8.
+        DB      "%mount ", "0", $0E, $00, $00, $00, $00, $00
         DB      ",", 34, "tnfs://tnfs.millhill.org", 34, $0D
 line40_len EQU $-line40
 
