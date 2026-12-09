@@ -12,7 +12,7 @@ Run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-
 %cat
 ```
 
-The mount command uses the complete TNFS URL form (including `tnfs://`). The selected Mill Hill endpoint was previously confirmed to answer the TNFS MOUNT request. After a successful mount, BASEXT `%cat` lists the remote root directory. This is the verified network bring-up step; the dedicated TAP/SNA browser and file-selection loader are still a separate implementation task. `Run-Project140.bat` rebuilds this disk automatically before starting the emulator. The default `x32/emul.ini` uses `RESET=DOS` and loads this TR-DOS image as drive A.
+The mount command uses the complete TNFS URL form (including `tnfs://`). The Mill Hill endpoint answers the TNFS MOUNT request. After a successful mount, BASEXT `%cat` lists the remote root directory; the loader then executes `%load ""`, the Spectranet ROM's documented shorthand for loading `boot.zx`, followed by BASIC `RUN`. This starts the server-provided BASIC boot program. A general interactive file browser with explicit TAP/SNA selection remains a separate task. `Run-Project140.bat` rebuilds this disk automatically before starting the emulator. The default `x32/emul.ini` uses `RESET=DOS` and loads this TR-DOS image as drive A.
 
 The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the TNFS session once.
 
