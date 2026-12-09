@@ -2101,7 +2101,7 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
         value = g_control;
         if (g_cpld_port_trace_count < 32)
             spectranet_debug_printf(
-                "[SPECTRANET] CPLD-READ port=%04X select=CTRL value=%02X\\r\\n",
+                "[SPECTRANET] CPLD-READ port=%04X select=CTRL value=%02X\r\n",
                 port & 0xFFFF, value);
         ++g_cpld_port_trace_count;
         return true;
@@ -2114,7 +2114,7 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
         value = 0xFF; // Prototype CPLD signature: no link-status register.
         if (g_cpld_port_trace_count < 32)
             spectranet_debug_printf(
-                "[SPECTRANET] CPLD-READ port=%04X select=INFO value=%02X\\r\\n",
+                "[SPECTRANET] CPLD-READ port=%04X select=INFO value=%02X\r\n",
                 port & 0xFFFF, value);
         ++g_cpld_port_trace_count;
         return true;
