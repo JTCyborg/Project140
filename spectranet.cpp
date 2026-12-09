@@ -1741,22 +1741,7 @@ namespace
             g_sram[sram_address] = value;
             // Trace writes to the Spectranet BASIC-extension workspace. This
             // distinguishes a ROM-side save from an incorrect memory mapping.
-            if (page == 0xC0 && offset >= 0xF93 && offset <= 0xF95)
-            {
-                static unsigned sysvar_write_count = 0;
-                if (sysvar_write_count < 64)
-                {
-                    ++sysvar_write_count;
-                    spectranet_debug_printf(
-                        "[SPECTRANET] SRAM-CHADD-WRITE #%02u "
-                        "ADDR=%04X VALUE=%02X PAGEB=%02X CTRL=%02X\n",
-                        sysvar_write_count, 0x3000 + offset,
-                        value, g_page_b, g_control);
-                }
-            }
-            return true;
-        }
-
+    
         return true;
     }
 
@@ -1908,114 +1893,7 @@ bool spectranet_m1_trap(unsigned address)
 
     address &= 0xFFFF;
 
-    // Trace the two modules that install BASIC extensions. A missing BASEXT
-    // initialization leaves commands such as %mount unregistered and causes
-    // the Spectrum ROM to report "C Nonsense in BASIC".
-    static bool config_init_logged = false;
-    static bool basext_init_logged = false;
-    static unsigned basicext_add_count = 0;
-    static unsigned rst8_trace_count = 0;
-    static bool rst8_follow_trace_active = false;
-    static unsigned rst8_follow_trace_count = 0;
-
-    if (!config_init_logged && (g_control & 0x01) &&
-        g_page_b == 0x04 && address == 0x27F2)
-    {
-        config_init_logged = true;
-        spectranet_debug_printf(
-            "[SPECTRANET] CONFIG-INIT page=04 PC=27F2 entered\n");
-    }
-    if (!basext_init_logged && (g_control & 0x01) &&
-        g_page_b == 0x05 && address == 0x251D)
-    {
-        basext_init_logged = true;
-        spectranet_debug_printf(
-            "[SPECTRANET] BASEXT-INIT page=05 PC=251D entered\n");
-    }
-    if ((g_control & 0x01) && address == 0x3E93 &&
-        basicext_add_count < 32)
-    {
-        ++basicext_add_count;
-        spectranet_debug_printf(
-            "[SPECTRANET] BASICEXT-ADD #%02u pageB=%02X\n",
-            basicext_add_count, g_page_b);
-    }
-    if (address == 0x0008 && rst8_trace_count < 16)
-    {
-        ++rst8_trace_count;
-        rst8_follow_trace_active = true;
-        rst8_follow_trace_count = 0;
-
-        // Spectrum 48K/128K BASIC workspace:
-        // ERR_NR at 5C3A and CH_ADD (current BASIC text pointer) at 5C5D.
-        const unsigned char err_nr = Rm(0x5C3A);
-        const unsigned char ch_lo = Rm(0x5C5D);
-        const unsigned char ch_hi = Rm(0x5C5E);
-        const unsigned ch_add = (unsigned)ch_lo | ((unsigned)ch_hi << 8);
-        char text_bytes[48];
-        unsigned text_pos = 0;
-        for (unsigned i = 0; i < 12; ++i)
-        {
-            const unsigned char value = Rm((ch_add + i) & 0xFFFF);
-            text_pos += (unsigned)snprintf(
-                text_bytes + text_pos, sizeof(text_bytes) - text_pos,
-                "%s%02X", i ? " " : "", value);
-        }
-        spectranet_debug_printf(
-            "[SPECTRANET] RST8 #%02u A=%02X B=%02X CTRL=%02X ERR_NR=%02X CH_ADD=%04X TEXT=%s\n",
-            rst8_trace_count, g_page_a, g_page_b, g_control,
-            err_nr, ch_add, text_bytes);
-    }
-    else if (rst8_follow_trace_active && rst8_follow_trace_count < 96)
-    {
-        ++rst8_follow_trace_count;
-        const unsigned char opcode = Rm(address);
-        const unsigned char ch_lo = Rm(0x5C5D);
-        const unsigned char ch_hi = Rm(0x5C5E);
-        const unsigned ch_add = (unsigned)ch_lo | ((unsigned)ch_hi << 8);
-        const unsigned char err_nr = Rm(0x5C3A);
-
-        // 3000-3FFF is Spectranet's physical SRAM page C0 in this mapping.
-        // Rm() reads the CPU's currently visible address space and is not a
-        // reliable way to inspect this bank while the handler is paging ROM.
-        const unsigned char saved_err = g_sram[0xF93];
-        const unsigned saved_ch =
-            (unsigned)g_sram[0xF94] | ((unsigned)g_sram[0xF95] << 8);
-        const unsigned table_top =
-            (unsigned)g_sram[0xF91] | ((unsigned)g_sram[0xF92] << 8);
-        const unsigned char ch0 = Rm(ch_add);
-        const unsigned char ch1 = Rm((ch_add + 1) & 0xFFFF);
-        const unsigned char ch2 = Rm((ch_add + 2) & 0xFFFF);
-
-        // Snapshot the registered command table directly from SRAM page C0.
-        char table_dump[256];
-        unsigned table_pos = 0;
-        for (unsigned i = 0; i < 64 && table_pos + 4 < sizeof(table_dump); ++i)
-        {
-            const unsigned offset = 0xA00 + i * 4;
-            if (offset + 3 >= sizeof(g_sram))
-                break;
-            table_pos += (unsigned)snprintf(table_dump + table_pos,
-                sizeof(table_dump) - table_pos, "%s%02X %02X %02X %02X",
-                i ? " | " : "", g_sram[offset], g_sram[offset + 1],
-                g_sram[offset + 2], g_sram[offset + 3]);
-            if (g_sram[offset] == 0x00 && g_sram[offset + 1] == 0x00 &&
-                g_sram[offset + 2] == 0x00 && g_sram[offset + 3] == 0x00)
-                break;
-        }
-        spectranet_debug_printf(
-            "[SPECTRANET] RST8-M1 #%02u PC=%04X OP=%02X A=%02X B=%02X CTRL=%02X ERR=%02X SAVED_ERR=%02X CH=%04X[%02X %02X %02X] SAVED_CH=%04X TABLE_TOP=%04X\n",
-            rst8_follow_trace_count, address, opcode,
-            g_page_a, g_page_b, g_control, err_nr, saved_err,
-            ch_add, ch0, ch1, ch2, saved_ch, table_top);
-        if (rst8_follow_trace_count == 1)
-            spectranet_debug_printf("[SPECTRANET] BASEXT-TABLE SRAM-C0: %s\n", table_dump);
-        if (rst8_follow_trace_count == 96)
-        {
-            rst8_follow_trace_active = false;
-            spectranet_debug_printf("[SPECTRANET] RST8-M1 trace complete\n");
-        }
-    }
+    address &= 0xFFFF;
 
     // R1002.1 F_initroms dispatches the TNFS module through page 03's
     // 2053h initialization vector. Log the actual guest instruction fetch,
@@ -2189,7 +2067,8 @@ bool spectranet_irq_pending()
 bool spectranet_mem_read(unsigned address, unsigned char& value)
 {
     address &= 0xFFFF;
-    if (!g_enabled || !(g_control & 0x01) || address >= 0x4000)
+    if (!g_enabled || address >= 0x4000 ||
+        (!(g_control & 0x01) && address < 0x3000))
         return false;
 
     return read_physical_page(page_for_address(address),
@@ -2199,7 +2078,8 @@ bool spectranet_mem_read(unsigned address, unsigned char& value)
 bool spectranet_mem_write(unsigned address, unsigned char value)
 {
     address &= 0xFFFF;
-    if (!g_enabled || !(g_control & 0x01) || address >= 0x4000)
+    if (!g_enabled || address >= 0x4000 ||
+        (!(g_control & 0x01) && address < 0x3000))
         return false;
 
     return write_physical_page(page_for_address(address),
