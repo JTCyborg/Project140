@@ -1,0 +1,108 @@
+# file opened: SPECTRANET_CONNECT.asm
+ 1    0000              ; Project140 - automatic Spectranet TNFS mount and directory listing.
+ 2    0000              ; BOOT.B starts this BASIC program from TR-DOS.
+ 3    0000              ; The URL must include the TNFS protocol prefix: tnfs://hostname
+ 4    0000              ;
+ 5    0000                      DEVICE ZXSPECTRUM128
+ 6    0000                      EMPTYTRD "SpectranetConnect.TRD"
+ 7    0000
+ 8    0000                      ORG     $6000
+ 9    6000              CLEAR       EQU     $FD
+10    6000              PRINT       EQU     $F5
+11    6000
+12    6000              basic_program:
+13    6000 00 0A                DB      0,10
+14    6002 0D 00                DW      line10_len
+15    6004              line10:
+16    6004 FD 33 32 37          DB      CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+16    6008 36 37 0E 00
+16    600C 00 7F FF 00
+16    6010 0D
+17    6011              line10_len EQU $-line10
+18    6011
+19    6011 00 14                DB      0,20
+20    6013 1B 00                DW      line20_len
+21    6015              line20:
+22    6015 F5 22 50 52          DB      PRINT, 34, "PROJECT140 - SPECTRANET", 34, $0D
+22    6019 4F 4A 45 43
+22    601D 54 31 34 30
+22    6021 20 2D 20 53
+22    6025 50 45 43 54
+22    6029 52 41 4E 45
+22    602D 54 22 0D
+23    6030              line20_len EQU $-line20
+24    6030
+25    6030 00 1E                DB      0,30
+26    6032 19 00                DW      line30_len
+27    6034              line30:
+28    6034 F5 22 43 4F          DB      PRINT, 34, "CONNECTING TO TNFS...", 34, $0D
+28    6038 4E 4E 45 43
+28    603C 54 49 4E 47
+28    6040 20 54 4F 20
+28    6044 54 4E 46 53
+28    6048 2E 2E 2E 22
+28    604C 0D
+29    604D              line30_len EQU $-line30
+30    604D
+31    604D 00 28                DB      0,40
+32    604F 2A 00                DW      line40_len
+33    6051              line40:
+34    6051                      ; Use the known-good public TNFS endpoint and the complete URL form.
+35    6051 25 6D 6F 75          DB      "%mount ", "0", $0E, $00, $00, $00, $00, $00
+35    6055 6E 74 20 30
+35    6059 0E 00 00 00
+35    605D 00 00
+36    605F 2C 22 74 6E          DB      ",", 34, "tnfs://tnfs.millhill.org", 34, $0D
+36    6063 66 73 3A 2F
+36    6067 2F 74 6E 66
+36    606B 73 2E 6D 69
+36    606F 6C 6C 68 69
+36    6073 6C 6C 2E 6F
+36    6077 72 67 22 0D
+37    607B              line40_len EQU $-line40
+38    607B
+39    607B 00 32                DB      0,50
+40    607D 23 00                DW      line50_len
+41    607F              line50:
+42    607F F5 22 54 4E          DB      PRINT, 34, "TNFS MOUNT OK - ROOT DIRECTORY:", 34, $0D
+42    6083 46 53 20 4D
+42    6087 4F 55 4E 54
+42    608B 20 4F 4B 20
+42    608F 2D 20 52 4F
+42    6093 4F 54 20 44
+42    6097 49 52 45 43
+42    609B 54 4F 52 59
+42    609F 3A 22 0D
+43    60A2              line50_len EQU $-line50
+44    60A2
+45    60A2 00 3C                DB      0,60
+46    60A4 05 00                DW      line60_len
+47    60A6              line60:
+48    60A6                      ; BASEXT %cat lists the mounted TNFS current directory.
+49    60A6 25 63 61 74          DB      "%cat", $0D
+49    60AA 0D
+50    60AB              line60_len EQU $-line60
+51    60AB
+52    60AB 00 46                DB      0,70
+53    60AD 09 00                DW      line70_len
+54    60AF              line70:
+55    60AF                      ; Empty filename is the ROM-defined shorthand for boot.zx.
+56    60AF                      ; Load the remote BASIC boot program, then execute it.
+57    60AF 25 6C 6F 61          DB      "%load ", 34, 34, $0D
+57    60B3 64 20 22 22
+57    60B7 0D
+58    60B8              line70_len EQU $-line70
+59    60B8
+60    60B8 00 50                DB      0,80
+61    60BA 02 00                DW      line80_len
+62    60BC              line80:
+63    60BC F7 0D                DB      $F7, $0D           ; RUN
+64    60BE              line80_len EQU $-line80
+65    60BE
+66    60BE 80                   DB      $80
+67    60BF              basic_program_end:
+68    60BF
+69    60BF                      SAVETRD "SpectranetConnect.TRD", "boot.B", basic_program, basic_program_end-basic_program, 10
+70    60BF                      SAVETRD "SpectranetConnect.TRD", "CONNECT.B", basic_program, basic_program_end-basic_program, 10
+71    60BF
+# file closed: SPECTRANET_CONNECT.asm

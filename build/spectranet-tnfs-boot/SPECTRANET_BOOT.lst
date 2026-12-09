@@ -1,0 +1,63 @@
+# file opened: SPECTRANET_BOOT.asm
+ 1    0000              ; Project140: unattended Spectranet TNFS boot
+ 2    0000              ; TR-DOS auto-starts boot.B, which executes the BASIC program below.
+ 3    0000              ; The original Spectranet ROM then performs the normal TNFS mount and
+ 4    0000              ; loads/runs the server's boot.zx via %load "".
+ 5    0000              ;
+ 6    0000              ; Target server: tnfs.millhill.org (confirmed to provide /boot.zx).
+ 7    0000              ; No keyboard input is required after starting the emulator.
+ 8    0000
+ 9    0000                      DEVICE ZXSPECTRUM128
+10    0000                      EMPTYTRD "SpectranetTNFSBoot.TRD"
+11    0000
+12    0000                      ORG $6000
+13    6000
+14    6000              ; Spectrum BASIC line format:
+15    6000              ;   line number (big endian), body length (little endian), body, 0Dh
+16    6000              ; CLEAR is stored as its BASIC token ($FD). Spectranet extension commands
+17    6000              ; are kept as text, exactly as they are entered at the BASIC prompt.
+18    6000
+19    6000              basic_loader:
+20    6000 00 0A                DB $00,$0A
+21    6002 0D 00                DW line10_end-line10
+22    6004              line10:
+23    6004 FD 33 32 37          DB $FD,"32767",$0E,$00,$00,$7F,$FF,$00,$0D
+23    6008 36 37 0E 00
+23    600C 00 7F FF 00
+23    6010 0D
+24    6011              line10_end:
+25    6011
+26    6011 00 14                DB $00,$14
+27    6013 1D 00                DW line20_end-line20
+28    6015              line20:
+29    6015 25 6D 6F 75          DB "%mount 0,",34,"tnfs.millhill.org",34,$0D
+29    6019 6E 74 20 30
+29    601D 2C 22 74 6E
+29    6021 66 73 2E 6D
+29    6025 69 6C 6C 68
+29    6029 69 6C 6C 2E
+29    602D 6F 72 67 22
+29    6031 0D
+30    6032              line20_end:
+31    6032
+32    6032 00 1E                DB $00,$1E
+33    6034 06 00                DW line30_end-line30
+34    6036              line30:
+35    6036 25 66 73 20          DB "%fs 0",$0D
+35    603A 30 0D
+36    603C              line30_end:
+37    603C
+38    603C 00 28                DB $00,$28
+39    603E 09 00                DW line40_end-line40
+40    6040              line40:
+41    6040 25 6C 6F 61          DB "%load ",34,34,$0D
+41    6044 64 20 22 22
+41    6048 0D
+42    6049              line40_end:
+43    6049
+44    6049 80                   DB $80
+45    604A              basic_loader_end:
+46    604A
+47    604A                      SAVETRD "SpectranetTNFSBoot.TRD","boot.B",basic_loader,basic_loader_end-basic_loader,10
+48    604A
+# file closed: SPECTRANET_BOOT.asm

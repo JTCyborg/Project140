@@ -1,0 +1,81 @@
+# file opened: SPECTRANET_ZXSTAR.asm
+ 1    0000              ; Project140 - launch the public zx.star.is Spectranet TNFS browser.
+ 2    0000              ; This disk deliberately keeps the known-good Mill Hill smoke-test disk separate.
+ 3    0000                      DEVICE ZXSPECTRUM128
+ 4    0000                      EMPTYTRD "SpectranetZXStar.TRD"
+ 5    0000
+ 6    0000                      ORG     $6000
+ 7    6000              CLEAR       EQU     $FD
+ 8    6000              PRINT       EQU     $F5
+ 9    6000
+10    6000              basic_program:
+11    6000 00 0A                DB      0,10
+12    6002 0D 00                DW      line10_len
+13    6004              line10:
+14    6004 FD 33 32 37          DB      CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+14    6008 36 37 0E 00
+14    600C 00 7F FF 00
+14    6010 0D
+15    6011              line10_len EQU $-line10
+16    6011
+17    6011 00 14                DB      0,20
+18    6013 1B 00                DW      line20_len
+19    6015              line20:
+20    6015 F5 22 50 52          DB      PRINT, 34, "PROJECT140 - ZX.STAR.IS", 34, $0D
+20    6019 4F 4A 45 43
+20    601D 54 31 34 30
+20    6021 20 2D 20 5A
+20    6025 58 2E 53 54
+20    6029 41 52 2E 49
+20    602D 53 22 0D
+21    6030              line20_len EQU $-line20
+22    6030
+23    6030 00 1E                DB      0,30
+24    6032 1C 00                DW      line30_len
+25    6034              line30:
+26    6034 F5 22 4D 4F          DB      PRINT, 34, "MOUNTING TNFS BROWSER...", 34, $0D
+26    6038 55 4E 54 49
+26    603C 4E 47 20 54
+26    6040 4E 46 53 20
+26    6044 42 52 4F 57
+26    6048 53 45 52 2E
+26    604C 2E 2E 22 0D
+27    6050              line30_len EQU $-line30
+28    6050
+29    6050 00 28                DB      0,40
+30    6052 24 00                DW      line40_len
+31    6054              line40:
+32    6054 25 6D 6F 75          DB      "%mount ", "0", $0E, $00, $00, $00, $00, $00
+32    6058 6E 74 20 30
+32    605C 0E 00 00 00
+32    6060 00 00
+33    6062 2C 22 74 6E          DB      ",", 34, "tnfs://zx.star.is/", 34, $0D
+33    6066 66 73 3A 2F
+33    606A 2F 7A 78 2E
+33    606E 73 74 61 72
+33    6072 2E 69 73 2F
+33    6076 22 0D
+34    6078              line40_len EQU $-line40
+35    6078
+36    6078 00 32                DB      0,50
+37    607A 09 00                DW      line50_len
+38    607C              line50:
+39    607C                      ; The server supplies boot.zx; the Spectranet ROM loads it via %load "".
+40    607C 25 6C 6F 61          DB      "%load ", 34, 34, $0D
+40    6080 64 20 22 22
+40    6084 0D
+41    6085              line50_len EQU $-line50
+42    6085
+43    6085 00 3C                DB      0,60
+44    6087 02 00                DW      line60_len
+45    6089              line60:
+46    6089 F7 0D                DB      $F7, $0D
+47    608B              line60_len EQU $-line60
+48    608B
+49    608B 80                   DB      $80
+50    608C              basic_program_end:
+51    608C
+52    608C                      SAVETRD "SpectranetZXStar.TRD", "boot.B", basic_program, basic_program_end-basic_program, 10
+53    608C                      SAVETRD "SpectranetZXStar.TRD", "ZXSTAR.B", basic_program, basic_program_end-basic_program, 10
+54    608C
+# file closed: SPECTRANET_ZXSTAR.asm
