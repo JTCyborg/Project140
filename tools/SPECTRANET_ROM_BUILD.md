@@ -35,20 +35,20 @@ The output is exactly 128 KiB (the modeled SST39SF010A capacity), initialized to
 
 The CONFIG module is required by the TNFS automounter. BASEXT provides the normal Spectranet BASIC extensions and the post-BASIC `F_boot` routine. Both are separate upstream module outputs; packing only pages 0-3 is not sufficient for Spectranet autoboot.
 
-## Default TNFS autoboot
+## BASIC-driven TNFS connection
 
-The generated image is configured using the original R1002.1 configuration data format:
+The generated image includes the CONFIG and BASEXT modules but deliberately leaves filesystem 0 unset and ROM autoboot disabled. The local TR-DOS disk contains an autostart `BOOT.B` BASIC program. It runs the original BASEXT command:
 
-- Filesystem 0 URL: `tnfs://tnfs.millhill.org`
-- Autoboot: enabled
-- At startup, the original ROM mounts filesystem 0 and BASEXT attempts to load and run its `boot.zx` BASIC program.
+```basic
+%mount 0,"tnfs://tnfs.millhill.org"
+```
 
-This is the Spectranet's native autoboot path. No TR-DOS disk, synthetic BASIC loader, or keyboard command is involved. To use another TNFS server, change the URL in the packer section of `tools/build_spectranet_rom.sh` and rebuild.
+The default `x32/emul.ini` starts TR-DOS and loads `build\\spectranet-connect\\SpectranetConnect.TRD` as drive A. `Run-Project140.bat` builds that disk automatically. To use another TNFS server, edit `tools/z80/SPECTRANET_CONNECT.bas` and the matching string in `tools/z80/SPECTRANET_CONNECT.asm`, then rebuild the disk.
 
 The network configuration block at `0x1FF00` is kept as supplied by the upstream image; the emulator's W5100 network integration provides the active host-side network settings.
 
 ## Inspection
 
-Run `Inspect-Spectranet-Flash.bat` after extracting the artifact. It checks the TNFS, CONFIG and BASEXT module headers and reports the filesystem URL and autoboot flag from Flash.
+Run `Inspect-Spectranet-Flash.bat` after extracting the artifact. It checks the TNFS, CONFIG and BASEXT module headers and verifies that the ROM is configured for a manual BASIC mount (no preset URL, ROM autoboot off).
 
 The build script rejects modules that exceed a 4 KiB page or have invalid module headers. Unused Flash pages remain filled with `0xFF`.
