@@ -503,6 +503,30 @@ namespace
                     else if (dns_count == 1)
                         memcpy(g_host_dns + 4, g_host_dns, 4);
 
+                    // Tailscale's 100.64.0.0/10 DNS proxy can return
+                    // NOERROR/NODATA for public names it does not resolve.
+                    // Spectranet firmware treats that as a completed lookup
+                    // and never tries its secondary resolver. Put Cloudflare
+                    // DNS first in that case, while retaining the adapter's
+                    // resolver as the secondary DNS entry.
+                    if (g_host_dns[0] == 100 &&
+                        g_host_dns[1] >= 64 && g_host_dns[1] <= 127)
+                    {
+                        const unsigned char configured_dns[4] = {
+                            g_host_dns[0], g_host_dns[1],
+                            g_host_dns[2], g_host_dns[3]
+                        };
+                        g_host_dns[0] = 1;
+                        g_host_dns[1] = 1;
+                        g_host_dns[2] = 1;
+                        g_host_dns[3] = 1;
+                        memcpy(g_host_dns + 4, configured_dns, 4);
+                        spectranet_debug_printf(
+                            "Spectranet: Tailscale DNS detected; using 1.1.1.1 as primary and %u.%u.%u.%u as secondary\n",
+                            configured_dns[0], configured_dns[1],
+                            configured_dns[2], configured_dns[3]);
+                    }
+
                     selected_wifi = is_wifi;
                     found = true;
                     break;
