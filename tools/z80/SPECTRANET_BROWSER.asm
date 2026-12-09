@@ -7,7 +7,6 @@
         ORG     $6000
 PRINT   EQU     $F5
 INPUT   EQU     $EE
-IF      EQU     $FA
 THEN    EQU     $CB
 GOTO    EQU     $EC
 STOP    EQU     $E2
@@ -48,7 +47,7 @@ l80:    DB      INPUT,34,"ACTION",34,";","a$",$0D
 l80e:
         DB      0,90
         DW      l90e-l90
-l90:    DB      IF,"a$=",34,"Q",34,$C5,"a$=",34,"q",34,THEN,STOP,$0D
+l90:    DB      $FA,"a$=",34,"Q",34,$C5,"a$=",34,"q",34,THEN,STOP,$0D
 l90e:
         DB      0,100
         DW      l100e-l100
