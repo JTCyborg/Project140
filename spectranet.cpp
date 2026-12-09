@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "emul.h"
 #include "spectranet.h"
+#include "z80.h"
 #include <stdarg.h>
 
 #include <stdio.h>
@@ -1927,20 +1928,39 @@ bool spectranet_m1_trap(unsigned address)
         ++rst8_trace_count;
         rst8_follow_trace_active = true;
         rst8_follow_trace_count = 0;
+
+        // Spectrum 48K/128K BASIC workspace:
+        // ERR_NR at 5C3A and CH_ADD (current BASIC text pointer) at 5C5D.
+        const unsigned char err_nr = Rm(0x5C3A);
+        const unsigned char ch_lo = Rm(0x5C5D);
+        const unsigned char ch_hi = Rm(0x5C5E);
+        const unsigned ch_add = (unsigned)ch_lo | ((unsigned)ch_hi << 8);
+        char text_bytes[48];
+        unsigned text_pos = 0;
+        for (unsigned i = 0; i < 12; ++i)
+        {
+            const unsigned char value = Rm((ch_add + i) & 0xFFFF);
+            text_pos += (unsigned)snprintf(
+                text_bytes + text_pos, sizeof(text_bytes) - text_pos,
+                "%s%02X", i ? " " : "", value);
+        }
         spectranet_debug_printf(
-            "[SPECTRANET] RST8 #%02u pageA=%02X pageB=%02X\\n",
-            rst8_trace_count, g_page_a, g_page_b);
+            "[SPECTRANET] RST8 #%02u A=%02X B=%02X CTRL=%02X ERR_NR=%02X CH_ADD=%04X TEXT=%s\n",
+            rst8_trace_count, g_page_a, g_page_b, g_control,
+            err_nr, ch_add, text_bytes);
     }
-    else if (rst8_follow_trace_active && rst8_follow_trace_count < 160)
+    else if (rst8_follow_trace_active && rst8_follow_trace_count < 96)
     {
         ++rst8_follow_trace_count;
+        const unsigned char opcode = Rm(address);
         spectranet_debug_printf(
-            "[SPECTRANET] RST8-M1 #%03u PC=%04X pageA=%02X pageB=%02X CTRL=%02X\\n",
-            rst8_follow_trace_count, address, g_page_a, g_page_b, g_control);
-        if (rst8_follow_trace_count == 160)
+            "[SPECTRANET] RST8-M1 #%02u PC=%04X OP=%02X A=%02X B=%02X CTRL=%02X\n",
+            rst8_follow_trace_count, address, opcode,
+            g_page_a, g_page_b, g_control);
+        if (rst8_follow_trace_count == 96)
         {
             rst8_follow_trace_active = false;
-            spectranet_debug_printf("[SPECTRANET] RST8-M1 trace complete\\n");
+            spectranet_debug_printf("[SPECTRANET] RST8-M1 trace complete\n");
         }
     }
 
