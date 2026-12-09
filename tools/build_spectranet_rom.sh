@@ -33,7 +33,7 @@ make -C "$SOURCE_DIR"
 echo "[3/4] Building the Project140 ROM-resident HTTP viewer module..."
 make -C "$PROJECT_ROOT/tools/spectranet-http" clean all
 
-echo "[4/4] Packing the firmware, required modules and TNFS autoboot config..."
+echo "[4/4] Packing the firmware, required modules and BASIC-mount config..."
 python3 - "$SOURCE_DIR" "$OUTPUT_FILE" <<'PY'
 from pathlib import Path
 import sys
@@ -90,17 +90,17 @@ place_module("modules/basext/basext.module", 0x5000, 0xFD, "BASEXT module (page 
 place_module("../spectranet-http/httpview.module", 0x6000, 0xFC, "HTTP viewer module (page 06)")
 
 # Build the original configuration-module section used by %fsconfig:
-#   section 01FF, string item 00 = filesystem 0 URL,
-#   byte item 81 = autoboot enabled.
+#   section 01FF, byte item 81 = autoboot disabled.
+# The local TR-DOS BOOT.B program issues %mount, so filesystem 0 must
+# remain unmounted until the BASIC program runs.
 # CONFIG_BASE_ADDR is 1000h while flash page 1F is mapped, so this data
 # occupies physical offsets 1F000h-1FEFFh. The network settings occupy
 # the final 100h bytes (1FF00h-1FFFFh) and are left untouched.
-url = b"tnfs://tnfs.millhill.org\0"
-items = bytes([0x00]) + url + bytes([0x81, 0x01])
+items = bytes([0x81, 0x00])
 section = bytes([0xFF, 0x01]) + len(items).to_bytes(2, "little") + items
 terminator_offset = 2 + len(section)
 if terminator_offset + 2 > 0x0F00:
-    raise SystemExit("ERROR: TNFS autoboot configuration exceeds the Flash config area")
+    raise SystemExit("ERROR: BASIC mount configuration exceeds the Flash config area")
 
 config = bytearray([0xFF]) * 0x0F00
 config[0:2] = terminator_offset.to_bytes(2, "little")
@@ -127,7 +127,7 @@ print("Flash pages 04/05/06 contain CONFIG, BASEXT and HTTP viewer; remaining un
 PY
 
 echo "Spectranet Flash image is ready: $OUTPUT_FILE"
-echo "Configured: filesystem 0 = tnfs://tnfs.millhill.org, autoboot = ON"
+echo "Configured: filesystem 0 is mounted by BOOT.B; ROM autoboot = OFF"
 
 # Validate the final packed image with the same inspector used by developers.
 python3 "$PROJECT_ROOT/tools/spectranet/inspect_flash.py" "$OUTPUT_FILE"
