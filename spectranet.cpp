@@ -2120,6 +2120,14 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
         return true;
     }
 
+    if ((port & 0x00FF) == 0x3B && g_cpld_port_trace_count < 32)
+    {
+        spectranet_debug_printf(
+            "[SPECTRANET] CPLD-READ port=%04X select=UNHANDLED decoded=%03X\r\n",
+            port & 0xFFFF, decoded_port);
+        ++g_cpld_port_trace_count;
+    }
+
     return false;
 }
 
