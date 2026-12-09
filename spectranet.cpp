@@ -1178,6 +1178,27 @@ namespace
                         ((unsigned char*)&from.sin_addr.s_addr)[2],
                         ((unsigned char*)&from.sin_addr.s_addr)[3],
                         (unsigned)ntohs(from.sin_port));
+                    // DNS is the step immediately before TNFS hostname
+                    // resolution. Capture the wire payload so a DNS reply that
+                    // is received but rejected by the guest firmware is diagnosable.
+                    if (ntohs(from.sin_port) == 53 && received > 0)
+                    {
+                        const unsigned dump_length = received < 128 ?
+                            (unsigned)received : 128U;
+                        char dump[128 * 3 + 1];
+                        unsigned dump_pos = 0;
+                        for (unsigned i = 0; i < dump_length; ++i)
+                        {
+                            dump[dump_pos++] = "0123456789ABCDEF"[packet[8 + i] >> 4];
+                            dump[dump_pos++] = "0123456789ABCDEF"[packet[8 + i] & 0x0F];
+                            if (i + 1 < dump_length) dump[dump_pos++] = ' ';
+                        }
+                        dump[dump_pos] = 0;
+                        spectranet_debug_printf(
+                            "Spectranet: DNS RX DATA (%u/%d): %s%s\n",
+                            dump_length, received, dump,
+                            dump_length < (unsigned)received ? " ..." : "");
+                    }
                     if (ntohs(from.sin_port) == 16384 && received >= 4)
                     {
                         const unsigned char* tnfs = packet + 8;
@@ -1357,6 +1378,24 @@ namespace
                         ((unsigned char*)&remote.sin_addr.s_addr)[2],
                         ((unsigned char*)&remote.sin_addr.s_addr)[3],
                         (unsigned)ntohs(remote.sin_port));
+                    if (ntohs(remote.sin_port) == 53 && sent > 0)
+                    {
+                        const unsigned dump_length = sent < 128 ?
+                            (unsigned)sent : 128U;
+                        char dump[128 * 3 + 1];
+                        unsigned dump_pos = 0;
+                        for (unsigned i = 0; i < dump_length; ++i)
+                        {
+                            dump[dump_pos++] = "0123456789ABCDEF"[packet[i] >> 4];
+                            dump[dump_pos++] = "0123456789ABCDEF"[packet[i] & 0x0F];
+                            if (i + 1 < dump_length) dump[dump_pos++] = ' ';
+                        }
+                        dump[dump_pos] = 0;
+                        spectranet_debug_printf(
+                            "Spectranet: DNS TX DATA (%u/%d): %s%s\n",
+                            dump_length, sent, dump,
+                            dump_length < (unsigned)sent ? " ..." : "");
+                    }
                     if (ntohs(remote.sin_port) == 16384 && sent >= 4)
                     {
                         spectranet_debug_printf(
