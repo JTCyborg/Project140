@@ -49,6 +49,20 @@ line60:
         DB      "%cat", $0D
 line60_len EQU $-line60
 
+        DB      0,70
+        DW      line70_len
+line70:
+        ; Empty filename is the ROM-defined shorthand for boot.zx.
+        ; Load the remote BASIC boot program, then execute it.
+        DB      "%load ", 34, 34, $0D
+line70_len EQU $-line70
+
+        DB      0,80
+        DW      line80_len
+line80:
+        DB      $F7, $0D           ; RUN
+line80_len EQU $-line80
+
         DB      $80
 basic_program_end:
 
