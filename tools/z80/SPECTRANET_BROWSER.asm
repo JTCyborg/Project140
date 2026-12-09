@@ -44,7 +44,7 @@ l70:    DB      PRINT,34,"D=DIR L=BASIC T=TAP S=SNA Q=QUIT",34,$0D
 l70e:
         DB      0,80
         DW      l80e-l80
-l80:    DB      INPUT,34,"ACTION";34,";a$",$0D
+l80:    DB      INPUT,34,"ACTION",34,";","a$",$0D
 l80e:
         DB      0,90
         DW      l90e-l90
@@ -76,7 +76,7 @@ l150:   DB      GOTO,"50",$0D
 l150e:
         DB      0,300
         DW      l300e-l300
-l300:   DB      INPUT,34,"DIRECTORY (.. PARENT)";"n$",$0D
+l300:   DB      INPUT,34,"DIRECTORY (.. PARENT)",34,";","n$",$0D
 l300e:
         DB      0,310
         DW      l310e-l310
@@ -88,7 +88,7 @@ l320:   DB      GOTO,"50",$0D
 l320e:
         DB      0,400
         DW      l400e-l400
-l400:   DB      INPUT,34,"BASIC FILE NAME";"n$",$0D
+l400:   DB      INPUT,34,"BASIC FILE NAME",34,";","n$",$0D
 l400e:
         DB      0,410
         DW      l410e-l410
@@ -100,7 +100,7 @@ l420:   DB      RUN,$0D
 l420e:
         DB      0,500
         DW      l500e-l500
-l500:   DB      INPUT,34,"TAP FILE NAME";"n$",$0D
+l500:   DB      INPUT,34,"TAP FILE NAME",34,";","n$",$0D
 l500e:
         DB      0,510
         DW      l510e-l510
@@ -112,7 +112,7 @@ l520:   DB      $EF,34,34,$0D             ; LOAD ""
 l520e:
         DB      0,600
         DW      l600e-l600
-l600:   DB      INPUT,34,"SNA FILE NAME";"n$",$0D
+l600:   DB      INPUT,34,"SNA FILE NAME",34,";","n$",$0D
 l600e:
         DB      0,610
         DW      l610e-l610
