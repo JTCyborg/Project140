@@ -120,7 +120,7 @@ output.write_bytes(image)
 if output.stat().st_size != flash_size:
     raise SystemExit("ERROR: final Flash image has an unexpected size")
 
-print("  TNFS autoboot            -> tnfs.millhill.org (filesystem 0, enabled)")
+print("  TNFS BASIC mount         -> filesystem 0 left unmounted; BOOT.B runs %mount")
 print(f"Created: {output}")
 print(f"Size: {output.stat().st_size} bytes (128 KiB)")
 print("Flash pages 04/05/06 contain CONFIG, BASEXT and HTTP viewer; remaining unused pages are 0xFF.")
