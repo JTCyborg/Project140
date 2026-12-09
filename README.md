@@ -3,16 +3,19 @@
 Current version: 0.39.0
 
 
-## Spectranet TNFS autostart
+## Spectranet TNFS browser and smoke test
 
-Run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-connect\\SpectranetConnect.TRD`. The disk contains an autostart `BOOT.B` and a copy named `CONNECT.B`. On startup the BASIC loader runs:
+The preferred interactive browser is the existing public-domain [zx.star.is TNFS browser](https://github.com/r-lyeh/zx.star.is), not the in-repository BASIC menu prototype. Build its launcher disk with `tools\\z80\\build_spectranet_zxstar_trd.bat`. The output is `build\\spectranet-zxstar\\SpectranetZXStar.TRD`; it autostarts by mounting `tnfs://zx.star.is/`, loading the server-provided `boot.zx` with `%load ""`, and running it. To boot this disk, change `[AUTOLOAD]` `diskA` in `x32\\emul.ini` to:
 
-```basic
-%mount 0,"tnfs://tnfs.millhill.org"
-%cat
+```ini
+diskA=..\\build\\spectranet-zxstar\\SpectranetZXStar.TRD
 ```
 
-The mount command uses the complete TNFS URL form (including `tnfs://`). The Mill Hill endpoint answers the TNFS MOUNT request. After a successful mount, BASEXT `%cat` lists the remote root directory; the loader then executes `%load ""`, the Spectranet ROM's documented shorthand for loading `boot.zx`, followed by BASIC `RUN`. This starts the server-provided BASIC boot program. Build the interactive browser disk with `tools\\z80\\build_spectranet_browser_trd.bat`. It creates `build\\spectranet-browser\\SpectranetBrowser.TRD` with an autostart `BOOT.B` and a `BROWSER.B` copy. The menu supports directory changes (`%cd`), BASIC program loading (`%load`), TAP loading (`%tapein` then `LOAD ""`), and SNA snapshot loading (`%loadsnap`). Loading a BASIC program or snapshot transfers control away from the menu; returning to the browser after launching another program is not implemented yet. The known-good `SpectranetConnect.TRD` smoke-test image and its `BOOT.B` flow are unchanged.
+The browser supports keyboard navigation, directory browsing, and launching supported TAP/SNA/BASIC content. The first boot requires working DNS and TNFS UDP connectivity.
+
+The known-good Mill Hill connectivity smoke test remains available separately: run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-connect\\SpectranetConnect.TRD`. Its `BOOT.B` mounts `tnfs://tnfs.millhill.org`, lists the root with `%cat`, then loads and runs the server's `boot.zx`. This was the previously tested endpoint and should be used to distinguish general TNFS transport regressions from issues specific to the zx.star.is browser server.
+
+The homemade `SPECTRANET_BROWSER.asm` / `SPECTRANET_BROWSER.bas` disk is retained as an experimental prototype; it is not the recommended browser path.
 
 The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the TNFS session once.
 
