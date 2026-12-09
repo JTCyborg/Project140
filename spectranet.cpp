@@ -1957,21 +1957,42 @@ bool spectranet_m1_trap(unsigned address)
         const unsigned char ch_hi = Rm(0x5C5E);
         const unsigned ch_add = (unsigned)ch_lo | ((unsigned)ch_hi << 8);
         const unsigned char err_nr = Rm(0x5C3A);
-        const unsigned char saved_err = Rm(0x3F93);
-        const unsigned char saved_ch_lo = Rm(0x3F94);
-        const unsigned char saved_ch_hi = Rm(0x3F95);
-        const unsigned saved_ch = (unsigned)saved_ch_lo | ((unsigned)saved_ch_hi << 8);
-        const unsigned char table_lo = Rm(0x3F91);
-        const unsigned char table_hi = Rm(0x3F92);
-        const unsigned table_top = (unsigned)table_lo | ((unsigned)table_hi << 8);
+
+        // 3000-3FFF is Spectranet's physical SRAM page C0 in this mapping.
+        // Rm() reads the CPU's currently visible address space and is not a
+        // reliable way to inspect this bank while the handler is paging ROM.
+        const unsigned char saved_err = g_sram[0xF93];
+        const unsigned saved_ch =
+            (unsigned)g_sram[0xF94] | ((unsigned)g_sram[0xF95] << 8);
+        const unsigned table_top =
+            (unsigned)g_sram[0xF91] | ((unsigned)g_sram[0xF92] << 8);
         const unsigned char ch0 = Rm(ch_add);
         const unsigned char ch1 = Rm((ch_add + 1) & 0xFFFF);
         const unsigned char ch2 = Rm((ch_add + 2) & 0xFFFF);
+
+        // Snapshot the registered command table directly from SRAM page C0.
+        char table_dump[256];
+        unsigned table_pos = 0;
+        for (unsigned i = 0; i < 64 && table_pos + 4 < sizeof(table_dump); ++i)
+        {
+            const unsigned offset = 0xA00 + i * 4;
+            if (offset + 3 >= sizeof(g_sram))
+                break;
+            table_pos += (unsigned)snprintf(table_dump + table_pos,
+                sizeof(table_dump) - table_pos, "%s%02X %02X %02X %02X",
+                i ? " | " : "", g_sram[offset], g_sram[offset + 1],
+                g_sram[offset + 2], g_sram[offset + 3]);
+            if (g_sram[offset] == 0x00 && g_sram[offset + 1] == 0x00 &&
+                g_sram[offset + 2] == 0x00 && g_sram[offset + 3] == 0x00)
+                break;
+        }
         spectranet_debug_printf(
             "[SPECTRANET] RST8-M1 #%02u PC=%04X OP=%02X A=%02X B=%02X CTRL=%02X ERR=%02X SAVED_ERR=%02X CH=%04X[%02X %02X %02X] SAVED_CH=%04X TABLE_TOP=%04X\n",
             rst8_follow_trace_count, address, opcode,
             g_page_a, g_page_b, g_control, err_nr, saved_err,
             ch_add, ch0, ch1, ch2, saved_ch, table_top);
+        if (rst8_follow_trace_count == 1)
+            spectranet_debug_printf("[SPECTRANET] BASEXT-TABLE SRAM-C0: %s\n", table_dump);
         if (rst8_follow_trace_count == 96)
         {
             rst8_follow_trace_active = false;
