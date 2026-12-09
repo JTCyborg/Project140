@@ -1,4 +1,4 @@
-name: Build Spectranet Flash ROM
+name: Build Spectranet Flash ROM (BASIC TNFS mount)
 
 run-name: Spectranet R1002.1 ROM — ${{ github.ref_name }} @ ${{ github.sha }}
 
