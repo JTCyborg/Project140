@@ -1749,7 +1749,7 @@ namespace
                     ++sysvar_write_count;
                     spectranet_debug_printf(
                         "[SPECTRANET] SRAM-SYSVAR-WRITE #%02u "
-                        "ADDR=%04X VALUE=%02X PAGEB=%02X CTRL=%02X\\n",
+                        "ADDR=%04X VALUE=%02X PAGEB=%02X CTRL=%02X\n",
                         sysvar_write_count, 0x3000 + offset,
                         value, g_page_b, g_control);
                 }
