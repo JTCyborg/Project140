@@ -36,7 +36,21 @@ if errorlevel 1 (
 )
 
 echo.
-echo Verifying the Spectranet Flash image and native TNFS autoboot configuration...
+echo Building the auto-start BASIC TNFS connection disk...
+call "%ROOT%\tools\z80\build_spectranet_connect_trd.bat" /quiet
+if errorlevel 1 (
+    echo [ERROR] Could not build the Spectranet connection disk.
+    pause
+    exit /b 1
+)
+if not exist "%ROOT%\build\spectranet-connect\SpectranetConnect.TRD" (
+    echo [ERROR] Spectranet connection disk was not generated.
+    pause
+    exit /b 1
+)
+
+echo.
+echo Verifying the Spectranet Flash image and BASIC mount configuration...
 py -3 "%ROOT%\tools\spectranet\inspect_flash.py" "%EMU_DIR%\spectranet.rom"
 if errorlevel 1 (
     echo.
