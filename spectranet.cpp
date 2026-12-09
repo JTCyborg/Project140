@@ -1739,9 +1739,6 @@ namespace
             const unsigned sram_address =
                 (unsigned)(page - 0xC0) * PAGE_SIZE + offset;
             g_sram[sram_address] = value;
-            // Trace writes to the Spectranet BASIC-extension workspace. This
-            // distinguishes a ROM-side save from an incorrect memory mapping.
-    
         return true;
     }
 
