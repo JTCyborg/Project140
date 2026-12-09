@@ -1,0 +1,29 @@
+name: Build Spectranet TNFS browser disk
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/spectranet
+    paths:
+      - "tools/z80/SPECTRANET_BROWSER.asm"
+      - "tools/z80/build_spectranet_browser_trd.bat"
+      - "tools/sjasmplus.exe"
+      - ".github/workflows/build-spectranet-browser.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble browser TR-DOS image
+        shell: cmd
+        run: tools\z80\build_spectranet_browser_trd.bat /quiet
+      - name: Upload TR-DOS image and listing
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpectranetBrowser-TRD
+          path: |
+            build/spectranet-browser/SpectranetBrowser.TRD
+            build/spectranet-browser/SPECTRANET_BROWSER.lst
+            build/spectranet-browser/SPECTRANET_BROWSER.map
