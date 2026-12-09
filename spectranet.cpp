@@ -1897,6 +1897,8 @@ bool spectranet_m1_trap(unsigned address)
     static bool basext_init_logged = false;
     static unsigned basicext_add_count = 0;
     static unsigned rst8_trace_count = 0;
+    static bool rst8_follow_trace_active = false;
+    static unsigned rst8_follow_trace_count = 0;
 
     if (!config_init_logged && (g_control & 0x01) &&
         g_page_b == 0x04 && address == 0x27F2)
@@ -1923,9 +1925,23 @@ bool spectranet_m1_trap(unsigned address)
     if (address == 0x0008 && rst8_trace_count < 16)
     {
         ++rst8_trace_count;
+        rst8_follow_trace_active = true;
+        rst8_follow_trace_count = 0;
         spectranet_debug_printf(
-            "[SPECTRANET] RST8 #%02u pageB=%02X\n",
-            rst8_trace_count, g_page_b);
+            "[SPECTRANET] RST8 #%02u pageA=%02X pageB=%02X\\n",
+            rst8_trace_count, g_page_a, g_page_b);
+    }
+    else if (rst8_follow_trace_active && rst8_follow_trace_count < 160)
+    {
+        ++rst8_follow_trace_count;
+        spectranet_debug_printf(
+            "[SPECTRANET] RST8-M1 #%03u PC=%04X pageA=%02X pageB=%02X CTRL=%02X\\n",
+            rst8_follow_trace_count, address, g_page_a, g_page_b, g_control);
+        if (rst8_follow_trace_count == 160)
+        {
+            rst8_follow_trace_active = false;
+            spectranet_debug_printf("[SPECTRANET] RST8-M1 trace complete\\n");
+        }
     }
 
     // R1002.1 F_initroms dispatches the TNFS module through page 03's
