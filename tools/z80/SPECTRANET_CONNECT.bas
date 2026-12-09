@@ -4,3 +4,5 @@
 40 %mount 0,"tnfs://tnfs.millhill.org"
 50 PRINT "TNFS MOUNT OK - ROOT DIRECTORY:"
 60 %cat
+70 %load ""
+80 RUN
