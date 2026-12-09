@@ -21,7 +21,7 @@ Run `tools\\z80\\build_spectranet_test_trd.bat` to assemble the starter Z80 test
 
 ## Spectranet development
 
-The Spectranet device is disabled by default in `x32/emul.ini`. Set `Enabled=1` in its `[SPECTRANET]` section to enable the board:
+The supplied `x32/emul.ini` enables the Spectranet board and its network connection. Set `Enabled=0` in its `[SPECTRANET]` section to disable the board:
 
 ```ini
 [SPECTRANET]
@@ -32,6 +32,6 @@ FlashImage=spectranet.rom
 FlashChip=SST39SF010A
 ```
 
-Set `NetworkEnabled=0` to disconnect the emulated W5100 network card while keeping the Spectranet board, Flash and SRAM available. With the card disconnected, W5100 registers and buffer pages read as `FF` and ignore writes. The default `x32/emul.ini` keeps the whole Spectranet board disabled (`Enabled=0`); change it to `Enabled=1` to activate the board.
+Set `NetworkEnabled=0` to disconnect the emulated W5100 network card while keeping the Spectranet board, Flash and SRAM available. With the card disconnected, W5100 registers and buffer pages read as `FF` and ignore writes. The default `x32/emul.ini` keeps the Spectranet board enabled (`Enabled=1`) and the network connected (`NetworkEnabled=1`).
 
 Place the raw 128 KiB Spectranet Flash dump at `x32/spectranet.rom` (or set another path in `FlashImage`). The emulator maps the fixed boot Flash page, the two 4 KiB CPLD paging windows, fixed SRAM, and the W5100 physical memory windows. The W5100 register block, per-socket register windows, 2 KiB TX/RX rings, and nonblocking TCP/UDP transport through Windows Sockets are implemented. TCP connect/listen/accept/send/receive and UDP send/receive are serviced once per emulated frame. The fixed CALL trap (3FF8-3FFF), page-out trap (007C), and programmable execution trap are connected to the Z80 M1/NMI path. The Flash model implements JEDEC unlock, byte programming, sector erase, chip erase, and software ID mode. `SST39SF010A` is the default model used by the Issue 3 PCB and has 4 KiB sectors; set `FlashChip=AM29F010` for the original schematic's AMD device with 16 KiB sectors. Flash modifications are written back to the configured image when the emulator exits. Program and erase operations currently complete immediately; real-chip busy/polling timing is not yet modelled. The W5100 currently uses a fixed 2 KiB TX and RX buffer per socket. Socket interrupt flags are latched in `Sn_IR`, the common `IR` socket summary bits follow the socket flags, and `IMR`, `RTR` and `RCR` use the W5100 register defaults. UDP receive entries include the W5100 8-byte source-IP/source-port/payload-length header, and this header is included in `Sn_RX_RSR` and the RX read/write pointers. `SEND_KEEP` does not transmit TX-buffer bytes: it requests a host TCP keepalive probe through Winsock `SIO_KEEPALIVE_VALS`; its timeout is necessarily an approximation governed by Windows TCP keepalive behavior. The configured retry interval/count currently bound the nonblocking TCP CONNECT and graceful DISCON waits. TCP peer FIN is represented as `CLOSE_WAIT`, and local shutdown uses `FIN_WAIT`; packet-level retransmission and SEND timeout behavior are not reproduced. The physical W5100 `/INT` to CPLD interrupt-enable path is not yet wired into the emulator. IPRAW/MACRAW, PPPoE and dynamic buffer allocation are also not implemented.
