@@ -1,0 +1,58 @@
+; Project140 - automatic Spectranet TNFS connection.
+; Builds a TR-DOS disk containing BOOT.B. RESET=DOS starts this BASIC
+; program automatically; no BASIC commands need to be typed.
+;
+; The Spectranet BASEXT module provides the %mount command:
+;   %mount 0,"tnfs://tnfs.millhill.org"
+;
+        DEVICE ZXSPECTRUM128
+        EMPTYTRD "SpectranetConnect.TRD"
+
+        ORG     $6000
+CLEAR       EQU     $FD
+PRINT       EQU     $F5
+STOP        EQU     $E2
+
+basic_program:
+        DB      0,10
+        DW      line10_len
+line10:
+        DB      CLEAR, "32767", $0E, $00, $00, $7F, $FF, $00, $0D
+line10_len EQU $-line10
+
+        DB      0,20
+        DW      line20_len
+line20:
+        DB      PRINT, 34, "PROJECT140 - SPECTRANET", 34, $0D
+line20_len EQU $-line20
+
+        DB      0,30
+        DW      line30_len
+line30:
+        DB      PRINT, 34, "CONNECTING TO TNFS SERVER...", 34, $0D
+line30_len EQU $-line30
+
+        DB      0,40
+        DW      line40_len
+line40:
+        DB      "%mount ", "0", $0E, $00, $00, $00, $00, $00
+        DB      ",", 34, "tnfs://tnfs.millhill.org", 34, $0D
+line40_len EQU $-line40
+
+        DB      0,50
+        DW      line50_len
+line50:
+        DB      PRINT, 34, "TNFS CONNECTION READY", 34, $0D
+line50_len EQU $-line50
+
+        DB      0,60
+        DW      line60_len
+line60:
+        DB      STOP, $0D
+line60_len EQU $-line60
+
+        DB      $80
+basic_program_end:
+
+        SAVETRD "SpectranetConnect.TRD", "boot.B", basic_program, basic_program_end-basic_program, 10
+        SAVETRD "SpectranetConnect.TRD", "CONNECT.B", basic_program, basic_program_end-basic_program, 10
