@@ -3,19 +3,18 @@
 Current version: 0.39.0
 
 
-## Spectranet TNFS browser autostart
+## Spectranet TNFS autostart
 
 Run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-connect\\SpectranetConnect.TRD`. The disk contains an autostart `BOOT.B` and a copy named `CONNECT.B`. On startup the BASIC loader runs:
 
 ```basic
-%mount 0,"zx.star.is"
-PRINT "TNFS MOUNT OK - LOADING BROWSER..."
-%load ""
+%mount 0,"tnfs://tnfs.millhill.org"
+%cat
 ```
 
-This mounts the public TNFS browser at `zx.star.is` and loads its remote `boot.zx`. The browser then lets the user navigate TNFS resources and select programs; TAP and SNA files are handled by the browser's own loader. No BASIC commands need to be typed to enter the browser. `Run-Project140.bat` rebuilds this disk automatically before starting the emulator. The default `x32/emul.ini` uses `RESET=DOS` and loads this TR-DOS image as drive A.
+The mount command uses the complete TNFS URL form (including `tnfs://`). The selected Mill Hill endpoint was previously confirmed to answer the TNFS MOUNT request. After a successful mount, BASEXT `%cat` lists the remote root directory. This is the verified network bring-up step; the dedicated TAP/SNA browser and file-selection loader are still a separate implementation task. `Run-Project140.bat` rebuilds this disk automatically before starting the emulator. The default `x32/emul.ini` uses `RESET=DOS` and loads this TR-DOS image as drive A.
 
-The browser entry point is `boot.zx` in the public `r-lyeh/zx.star.is` TNFS repository. The BASIC status line after `%mount` confirms that the mount command returned successfully before the browser load starts. The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the browser exactly once.
+The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the TNFS session once.
 
 ## Spectranet test TR-DOS image
 
