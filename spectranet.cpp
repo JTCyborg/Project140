@@ -1903,28 +1903,28 @@ bool spectranet_m1_trap(unsigned address)
     {
         config_init_logged = true;
         spectranet_debug_printf(
-            "[SPECTRANET] CONFIG-INIT page=04 PC=27F2 entered\\n");
+            "[SPECTRANET] CONFIG-INIT page=04 PC=27F2 entered\n");
     }
     if (!basext_init_logged && (g_control & 0x01) &&
         g_page_b == 0x05 && address == 0x251D)
     {
         basext_init_logged = true;
         spectranet_debug_printf(
-            "[SPECTRANET] BASEXT-INIT page=05 PC=251D entered\\n");
+            "[SPECTRANET] BASEXT-INIT page=05 PC=251D entered\n");
     }
     if ((g_control & 0x01) && address == 0x3E93 &&
         basicext_add_count < 32)
     {
         ++basicext_add_count;
         spectranet_debug_printf(
-            "[SPECTRANET] BASICEXT-ADD #%02u pageB=%02X\\n",
+            "[SPECTRANET] BASICEXT-ADD #%02u pageB=%02X\n",
             basicext_add_count, g_page_b);
     }
     if (address == 0x0008 && rst8_trace_count < 16)
     {
         ++rst8_trace_count;
         spectranet_debug_printf(
-            "[SPECTRANET] RST8 #%02u pageB=%02X\\n",
+            "[SPECTRANET] RST8 #%02u pageB=%02X\n",
             rst8_trace_count, g_page_b);
     }
 
