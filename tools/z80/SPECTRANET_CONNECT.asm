@@ -3,7 +3,7 @@
 ; program automatically; no BASIC commands need to be typed.
 ;
 ; The Spectranet BASEXT module provides the %mount command:
-;   %mount 0,"tnfs://tnfs.millhill.org"
+;   %mount 0,"zx.star.is"
 ;
         DEVICE ZXSPECTRUM128
         EMPTYTRD "SpectranetConnect.TRD"
@@ -39,20 +39,17 @@ line40:
         ; The Spectrum ROM supplies error code 0Bh on the RST 8 stack;
         ; ZX_CH_ADD must still point directly at the '%' in "%mount".
         DB      "%mount ", "0", $0E, $00, $00, $00, $00, $00
-        DB      ",", 34, "tnfs://tnfs.millhill.org", 34, $0D
+        DB      ",", 34, "zx.star.is", 34, $0D
 line40_len EQU $-line40
 
         DB      0,50
         DW      line50_len
 line50:
-        DB      PRINT, 34, "TNFS CONNECTION READY", 34, $0D
+        ; Load and run the remote boot.zx from zx.star.is. This is the
+        ; public-domain zx.star.is TNFS browser, which lets the user browse
+        ; remote TNFS sites and select TAP/SNA programs.
+        DB      "%load ", 34, 34, $0D
 line50_len EQU $-line50
-
-        DB      0,60
-        DW      line60_len
-line60:
-        DB      STOP, $0D
-line60_len EQU $-line60
 
         DB      $80
 basic_program_end:
