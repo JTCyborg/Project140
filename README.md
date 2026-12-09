@@ -9,12 +9,13 @@ Run `tools\\z80\\build_spectranet_connect_trd.bat` to create `build\\spectranet-
 
 ```basic
 %mount 0,"zx.star.is"
+PRINT "TNFS MOUNT OK - LOADING BROWSER..."
 %load ""
 ```
 
 This mounts the public TNFS browser at `zx.star.is` and loads its remote `boot.zx`. The browser then lets the user navigate TNFS resources and select programs; TAP and SNA files are handled by the browser's own loader. No BASIC commands need to be typed to enter the browser. `Run-Project140.bat` rebuilds this disk automatically before starting the emulator. The default `x32/emul.ini` uses `RESET=DOS` and loads this TR-DOS image as drive A.
 
-The browser source is the public-domain `r-lyeh/zx.star.is` project. The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the browser exactly once.
+The browser entry point is `boot.zx` in the public `r-lyeh/zx.star.is` TNFS repository. The BASIC status line after `%mount` confirms that the mount command returned successfully before the browser load starts. The Spectranet Flash image deliberately leaves filesystem 0 unmounted and ROM autoboot disabled: the BASIC autostart owns the connection and starts the browser exactly once.
 
 ## Spectranet test TR-DOS image
 
