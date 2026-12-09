@@ -147,6 +147,7 @@ namespace
     static unsigned g_tnfs_trace_count = 0;
     static bool g_tnfs_io_trace_active = false;
     static unsigned g_tnfs_io_trace_count = 0;
+    static unsigned g_cpld_port_trace_count = 0;
 
     enum flash_chip_type
     {
@@ -1776,6 +1777,7 @@ void spectranet_init(const char* ini_path)
     g_page_a = 0;
     g_page_b = 0;
     g_control = 0;
+    g_cpld_port_trace_count = 0;
     g_trap_address = 0;
     g_trap_low_pending = false;
     g_trap_valid = false;
@@ -2093,18 +2095,28 @@ bool spectranet_port_read(unsigned port, unsigned char& value)
 
     // CPLD decodes A0-A7 and A8-A9. For IN (n),A the previous A value
     // supplies A8-A9; callers needing a fixed select should use IN A,(C).
-    port &= 0x03FF;
-    if (port == 0x033B)
+    const unsigned decoded_port = port & 0x03FF;
+    if (decoded_port == 0x033B)
     {
         value = g_control;
+        if (g_cpld_port_trace_count < 32)
+            spectranet_debug_printf(
+                "[SPECTRANET] CPLD-READ port=%04X select=CTRL value=%02X\\r\\n",
+                port & 0xFFFF, value);
+        ++g_cpld_port_trace_count;
         return true;
     }
 
-    if (port == 0x023B)
+    if (decoded_port == 0x023B)
     {
         // A read of TRAPSET resets the CPLD's low/high-byte write toggle.
         g_trap_low_pending = false;
-        value = 0xFF;
+        value = 0xFF; // Prototype CPLD signature: no link-status register.
+        if (g_cpld_port_trace_count < 32)
+            spectranet_debug_printf(
+                "[SPECTRANET] CPLD-READ port=%04X select=INFO value=%02X\\r\\n",
+                port & 0xFFFF, value);
+        ++g_cpld_port_trace_count;
         return true;
     }
 
