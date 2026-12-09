@@ -1736,7 +1736,24 @@ namespace
 
         if (page >= 0xC0 && page <= 0xDF)
         {
-            g_sram[(unsigned)(page - 0xC0) * PAGE_SIZE + offset] = value;
+            const unsigned sram_address =
+                (unsigned)(page - 0xC0) * PAGE_SIZE + offset;
+            g_sram[sram_address] = value;
+            // Trace writes to the Spectranet BASIC-extension workspace. This
+            // distinguishes a ROM-side save from an incorrect memory mapping.
+            if (page == 0xC0 && offset >= 0xF90 && offset <= 0xF96)
+            {
+                static unsigned sysvar_write_count = 0;
+                if (sysvar_write_count < 64)
+                {
+                    ++sysvar_write_count;
+                    spectranet_debug_printf(
+                        "[SPECTRANET] SRAM-SYSVAR-WRITE #%02u PC=%04X "
+                        "ADDR=%04X VALUE=%02X PAGEB=%02X CTRL=%02X\\n",
+                        sysvar_write_count, GetPC(), 0x3000 + offset,
+                        value, g_page_b, g_control);
+                }
+            }
             return true;
         }
 
