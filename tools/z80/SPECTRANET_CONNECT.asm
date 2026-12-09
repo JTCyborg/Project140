@@ -50,6 +50,19 @@ line50:
         DB      "%load ", 34, 34, $0D
 line50_len EQU $-line50
 
+        DB      0,50
+        DW      line50_status_len
+line50_status:
+        DB      PRINT, 34, "TNFS MOUNT OK - LOADING BROWSER...", 34, $0D
+line50_status_len EQU $-line50_status
+
+        DB      0,60
+        DW      line60_len
+line60:
+        ; Load the server's boot.zx entry point (the TNFS browser).
+        DB      "%load ", 34, 34, $0D
+line60_len EQU $-line60
+
         DB      $80
 basic_program_end:
 
