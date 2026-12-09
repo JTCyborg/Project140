@@ -1741,14 +1741,14 @@ namespace
             g_sram[sram_address] = value;
             // Trace writes to the Spectranet BASIC-extension workspace. This
             // distinguishes a ROM-side save from an incorrect memory mapping.
-            if (page == 0xC0 && offset >= 0xF90 && offset <= 0xF96)
+            if (page == 0xC0 && offset >= 0xF93 && offset <= 0xF95)
             {
                 static unsigned sysvar_write_count = 0;
                 if (sysvar_write_count < 64)
                 {
                     ++sysvar_write_count;
                     spectranet_debug_printf(
-                        "[SPECTRANET] SRAM-SYSVAR-WRITE #%02u "
+                        "[SPECTRANET] SRAM-CHADD-WRITE #%02u "
                         "ADDR=%04X VALUE=%02X PAGEB=%02X CTRL=%02X\n",
                         sysvar_write_count, 0x3000 + offset,
                         value, g_page_b, g_control);
