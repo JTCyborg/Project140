@@ -1,4 +1,4 @@
-; Project140 - automatic Spectranet TNFS connection.
+; Project140 - automatic Spectranet TNFS browser startup.
 ; Builds a TR-DOS disk containing BOOT.B. RESET=DOS starts this BASIC
 ; program automatically; no BASIC commands need to be typed.
 ;
@@ -11,7 +11,6 @@
         ORG     $6000
 CLEAR       EQU     $FD
 PRINT       EQU     $F5
-STOP        EQU     $E2
 
 basic_program:
         DB      0,10
@@ -29,7 +28,7 @@ line20_len EQU $-line20
         DB      0,30
         DW      line30_len
 line30:
-        DB      PRINT, 34, "CONNECTING TO TNFS SERVER...", 34, $0D
+        DB      PRINT, 34, "CONNECTING TO TNFS BROWSER...", 34, $0D
 line30_len EQU $-line30
 
         DB      0,40
