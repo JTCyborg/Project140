@@ -1739,7 +1739,10 @@ namespace
             const unsigned sram_address =
                 (unsigned)(page - 0xC0) * PAGE_SIZE + offset;
             g_sram[sram_address] = value;
-        return true;
+            return true;
+        }
+
+        return false;
     }
 
     static unsigned char page_for_address(unsigned address)
