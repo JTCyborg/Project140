@@ -51,19 +51,19 @@ l90:    DB      $FA,"a$=",34,"Q",34,$C5,"a$=",34,"q",34,THEN,STOP,$0D
 l90e:
         DB      0,100
         DW      l100e-l100
-l100:   DB      IF,"a$=",34,"D",34,$C5,"a$=",34,"d",34,THEN,GOTO,"300",$0D
+l100:   DB      $FA,"a$=",34,"D",34,$C5,"a$=",34,"d",34,THEN,GOTO,"300",$0D
 l100e:
         DB      0,110
         DW      l110e-l110
-l110:   DB      IF,"a$=",34,"L",34,$C5,"a$=",34,"l",34,THEN,GOTO,"400",$0D
+l110:   DB      $FA,"a$=",34,"L",34,$C5,"a$=",34,"l",34,THEN,GOTO,"400",$0D
 l110e:
         DB      0,120
         DW      l120e-l120
-l120:   DB      IF,"a$=",34,"T",34,$C5,"a$=",34,"t",34,THEN,GOTO,"500",$0D
+l120:   DB      $FA,"a$=",34,"T",34,$C5,"a$=",34,"t",34,THEN,GOTO,"500",$0D
 l120e:
         DB      0,130
         DW      l130e-l130
-l130:   DB      IF,"a$=",34,"S",34,$C5,"a$=",34,"s",34,THEN,GOTO,"600",$0D
+l130:   DB      $FA,"a$=",34,"S",34,$C5,"a$=",34,"s",34,THEN,GOTO,"600",$0D
 l130e:
         DB      0,140
         DW      l140e-l140
@@ -73,47 +73,47 @@ l140e:
         DW      l150e-l150
 l150:   DB      GOTO,"50",$0D
 l150e:
-        DB      0,300
+        DB      1,44
         DW      l300e-l300
 l300:   DB      INPUT,34,"DIRECTORY (.. PARENT)",34,";","n$",$0D
 l300e:
-        DB      0,310
+        DB      1,54
         DW      l310e-l310
 l310:   DB      "%cd ","n$",$0D
 l310e:
-        DB      0,320
+        DB      1,64
         DW      l320e-l320
 l320:   DB      GOTO,"50",$0D
 l320e:
-        DB      0,400
+        DB      1,144
         DW      l400e-l400
 l400:   DB      INPUT,34,"BASIC FILE NAME",34,";","n$",$0D
 l400e:
-        DB      0,410
+        DB      1,154
         DW      l410e-l410
 l410:   DB      "%load ","n$",$0D
 l410e:
-        DB      0,420
+        DB      1,164
         DW      l420e-l420
 l420:   DB      RUN,$0D
 l420e:
-        DB      0,500
+        DB      1,244
         DW      l500e-l500
 l500:   DB      INPUT,34,"TAP FILE NAME",34,";","n$",$0D
 l500e:
-        DB      0,510
+        DB      1,254
         DW      l510e-l510
 l510:   DB      "%tapein ","n$",$0D
 l510e:
-        DB      0,520
+        DB      2,8
         DW      l520e-l520
 l520:   DB      $EF,34,34,$0D             ; LOAD ""
 l520e:
-        DB      0,600
+        DB      2,88
         DW      l600e-l600
 l600:   DB      INPUT,34,"SNA FILE NAME",34,";","n$",$0D
 l600e:
-        DB      0,610
+        DB      2,98
         DW      l610e-l610
 l610:   DB      "%loadsnap ","n$",$0D
 l610e:
