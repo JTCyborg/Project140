@@ -1942,6 +1942,17 @@ bool spectranet_m1_trap(unsigned address)
         return false;
     }
 
+    // The fixed RST 8 trap pages Spectranet back in when BASIC raises
+    // "Nonsense in BASIC". Without this trap, the Spectrum ROM handles the
+    // error itself and commands such as %mount never reach J_rst8handler.
+    if (!(g_control & 0x01) && address == 0x0008)
+    {
+        g_control |= 0x01; // PAGEIN
+        g_pagein_pending = true;
+        log_memory_map("RST8-PAGEIN", address);
+        return false;
+    }
+
     // The fixed CALL trap only pages the ROM in. The opcode at the trapped
     // address (HLCALL/IXCALL or the page-in RET stub) must execute normally;
     // this is not a Z80 NMI and must not enter the programmable-trap handler.
